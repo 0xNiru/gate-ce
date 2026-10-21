@@ -856,3 +856,73 @@ body.app-redesign.dark .analytics-page .analytics-recent .small-action,body.app-
 
 body.app-redesign .home-resume{margin:24px 0 26px;padding:17px 20px}
 @container dashboard (max-width: 760px){body.app-redesign .home-resume{margin:20px 0 24px;padding:15px 16px}}
+
+/* Profile editor and account summary. Leaderboard rules above remain unchanged. */
+body.app-redesign .profile-page{max-width:1100px;padding-top:116px!important}
+body.app-redesign .profile-page .profile-hero{display:flex;align-items:center;justify-content:space-between;gap:32px;min-height:0;margin:0 0 22px!important;padding:4px 0 23px!important;background:transparent!important;border:0!important;border-bottom:1px solid #d4d4d1!important;border-radius:0;box-shadow:none}
+body.app-redesign .profile-hero-copy{max-width:690px;min-width:0;flex:1}
+body.app-redesign .profile-hero .eyebrow{margin-bottom:8px;color:#555;font-family:"Bebas Neue",sans-serif;font-size:12px;letter-spacing:.17em}
+body.app-redesign .profile-hero h1{margin:0 0 7px;color:#171717;font-family:"Noto Serif JP",Georgia,serif;font-size:clamp(31px,3.4vw,44px);font-weight:500;letter-spacing:-.035em;line-height:1.12}
+body.app-redesign .profile-hero p{margin:0;color:#666;font-size:14px;line-height:1.55}
+body.app-redesign .profile-hero-aside{display:grid;gap:5px;min-width:210px;padding:4px 0 4px 21px;border-left:2px solid #888;color:#333}
+body.app-redesign .profile-hero-aside>span{color:#777;font-family:"Bebas Neue",sans-serif;font-size:10px;letter-spacing:.15em}
+body.app-redesign .profile-hero-aside>strong{font-family:"Noto Serif JP",Georgia,serif;font-size:18px;font-weight:500;letter-spacing:.01em}
+body.app-redesign .profile-hero-aside>strong b{font-family:"Bebas Neue",sans-serif;font-size:23px;font-weight:400;letter-spacing:.05em}
+body.app-redesign .profile-hero-aside>small{color:#777;font-size:10px}
+body.app-redesign .profile-editor{display:grid;grid-template-columns:76px minmax(0,1fr);align-items:center;gap:21px;margin:0 0 16px;padding:21px 23px;background:#fbfbfa;border:1px solid #d4d4d1;border-radius:4px;box-shadow:3px 3px 0 #0000000b}
+body.app-redesign .profile-photo-preview{width:70px;height:70px;border:2px solid #c8c8c5;border-radius:50%;background:#e8e8e6;color:#222}
+body.app-redesign .profile-editor-copy{display:grid;gap:17px}
+body.app-redesign .profile-editor-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;min-width:0}
+body.app-redesign .profile-field-label{display:block;margin-bottom:5px;color:#777;font-family:"Bebas Neue",sans-serif;font-size:11px;letter-spacing:.12em}
+body.app-redesign .profile-editor-heading h2{margin:0 0 3px;color:#171717;font-family:"Noto Serif JP",Georgia,serif;font-size:20px;font-weight:500;line-height:1.3;overflow-wrap:anywhere}
+body.app-redesign .profile-editor-heading small{color:#777;font-size:12px}
+body.app-redesign .profile-account-badge{flex:none;padding:5px 9px;border:1px solid #c9c9c6;border-radius:2px;background:#f1f1ef;color:#555;font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+body.app-redesign .profile-form-row{display:grid;grid-template-columns:auto minmax(180px,1fr) auto;align-items:end;gap:12px;margin:0}
+body.app-redesign .profile-photo-action{min-height:39px;padding:0 12px;border:1px solid #c9c9c6;border-radius:2px;background:#fff;color:#333;font-size:12px;white-space:nowrap}
+body.app-redesign .profile-name-field{display:block;min-width:0}
+body.app-redesign .profile-name-field .profile-field-label{margin-bottom:5px}
+body.app-redesign .profile-form-row .form-control{width:100%;height:39px;min-width:0;border-color:#c9c9c6;border-radius:2px;background:#fff;color:#222}
+body.app-redesign .profile-save-button{min-height:39px;padding:0 16px}
+body.app-redesign .profile-stats-grid{gap:13px;margin:0 0 18px}
+body.app-redesign .profile-page .profile-stat{min-height:108px;padding:16px 18px;border-color:#d4d4d1;border-radius:3px;background:#fbfbfa;box-shadow:3px 3px 0 #0000000b}
+body.app-redesign .profile-stat-icon{width:30px;height:30px;margin-bottom:9px;border:1px solid #c6c6c3;border-radius:2px;background:#e4e4e1;color:#222;font-size:15px}
+body.app-redesign .profile-page .profile-stat strong{color:#171717;font-family:"Bebas Neue",sans-serif;font-size:26px;font-weight:400;letter-spacing:.04em}
+body.app-redesign .profile-page .profile-stat>span:last-child{color:#666;font-size:11px}
+body.app-redesign .profile-privacy-note{margin:10px 2px 0;color:#777;font-size:11px;line-height:1.55}
+body.app-redesign .profile-signin-card{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:17px;margin:0;padding:21px 23px;border:1px solid #d4d4d1;border-radius:4px;background:#fbfbfa;box-shadow:3px 3px 0 #0000000b}
+body.app-redesign .profile-signin-mark{display:grid;place-items:center;width:44px;height:44px;border:1px solid #c6c6c3;border-radius:2px;background:#e4e4e1;color:#222;font-size:25px}
+body.app-redesign .profile-signin-card h2{margin:0 0 4px;color:#171717;font-family:"Noto Serif JP",Georgia,serif;font-size:18px;font-weight:500}
+body.app-redesign .profile-signin-card p{margin:0;color:#666;font-size:12px;line-height:1.5}
+body.app-redesign.dark .profile-page .profile-hero{border-color:#444!important}
+body.app-redesign.dark .profile-hero .eyebrow,body.app-redesign.dark .profile-hero p,body.app-redesign.dark .profile-editor-heading small,body.app-redesign.dark .profile-privacy-note,body.app-redesign.dark .profile-signin-card p{color:#aaa}
+body.app-redesign.dark .profile-hero h1,body.app-redesign.dark .profile-editor-heading h2,body.app-redesign.dark .profile-page .profile-stat strong,body.app-redesign.dark .profile-signin-card h2{color:#eee}
+body.app-redesign.dark .profile-editor,body.app-redesign.dark .profile-page .profile-stat,body.app-redesign.dark .profile-signin-card{background:#222;border-color:#4e4e4c}
+body.app-redesign.dark .profile-photo-preview,body.app-redesign.dark .profile-stat-icon,body.app-redesign.dark .profile-signin-mark{background:#30302e;border-color:#555;color:#eee}
+body.app-redesign.dark .profile-account-badge{background:#30302e;border-color:#555;color:#ccc}
+body.app-redesign.dark .profile-photo-action,body.app-redesign.dark .profile-form-row .form-control{background:#1c1c1c;border-color:#555;color:#eee}
+body.app-redesign.dark .profile-hero-aside{border-color:#999;color:#eee}
+body.app-redesign.dark .profile-hero-aside>span,body.app-redesign.dark .profile-hero-aside>small{color:#aaa}
+@media(max-width:760px){
+  body.app-redesign .profile-page{padding-top:82px!important}
+  body.app-redesign .profile-page .profile-hero{align-items:flex-start;flex-direction:column;gap:16px}
+  body.app-redesign .profile-hero-aside{min-width:0;padding:0 0 0 12px}
+  body.app-redesign .profile-editor{grid-template-columns:58px minmax(0,1fr);gap:14px;padding:17px}
+  body.app-redesign .profile-photo-preview{width:56px;height:56px}
+  body.app-redesign .profile-form-row{grid-template-columns:minmax(0,1fr) auto}
+  body.app-redesign .profile-name-field{grid-column:1/-1;grid-row:1}
+  body.app-redesign .profile-photo-action{grid-column:1;grid-row:2}
+  body.app-redesign .profile-save-button{grid-column:2;grid-row:2}
+  body.app-redesign .profile-stats-grid{gap:8px}
+  body.app-redesign .profile-page .profile-stat{min-height:98px;padding:13px 11px}
+  body.app-redesign .profile-signin-card{grid-template-columns:40px minmax(0,1fr);gap:12px;padding:17px}
+  body.app-redesign .profile-signin-mark{width:38px;height:38px}
+  body.app-redesign .profile-signin-card .primary-button{grid-column:2;justify-self:start}
+}
+@media(max-width:430px){
+  body.app-redesign .profile-editor{grid-template-columns:minmax(0,1fr);justify-items:start}
+  body.app-redesign .profile-editor-copy{width:100%}
+  body.app-redesign .profile-editor-heading{width:100%;flex-wrap:wrap}
+  body.app-redesign .profile-stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  body.app-redesign .profile-page .profile-stat{padding:11px 8px}
+  body.app-redesign .profile-page .profile-stat strong{font-size:23px}
+}

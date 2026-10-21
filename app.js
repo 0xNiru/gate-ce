@@ -453,7 +453,7 @@ function homeDashboard() {
   return `<section class="hero home-hero">
     <div class="hero-copy">
       <div class="eyebrow">GATE CE · QUESTION BANK</div>
-      <h1>Train with the focus of a ronin.</h1>
+      <h1>Train with focus.</h1>
       <p>Prepare with previous year questions across ${subjects.length} subjects and ${totalTopicCount()} topics. Build consistency, review your progress, and practice with purpose.</p>
       <div class="hero-architecture" aria-hidden="true"><svg viewBox="0 0 420 110" preserveAspectRatio="xMidYMid meet"><path d="M4 94h408M25 93l54-38 55 38m-88-25h66m-50-12v37m34-37v37M145 94l55-58 59 58m-94-33h70m-54-25v58m40-58v58M272 94l54-42 58 42m-87-22h58m-44-19v41m31-41v41M4 99h408"/><path d="M198 36V7m-7 21h14m-9-10h5m-7 37 4-19 4 19"/></svg></div>
     </div>
@@ -1047,10 +1047,34 @@ function leaderboardMarkup(rows) {
   const rest = rows.slice(3).map(row => person(row, row.rank)).join('');
   return `${podium ? `<div class="leaderboard-podium podium-count-${podiumOrder.length}">${podium}</div>` : ''}${rest ? `<div class="leaderboard-list">${rest}</div>` : ''}`;
 }
+function profileHeroMarkup() {
+  return `<section class="hero home-hero profile-hero">
+    <div class="profile-hero-copy"><div class="eyebrow">CANDIDATE PROFILE</div><h1>Your GATE CE progress</h1><p>Manage your account, review your practice milestones, and compare progress with fellow Civil Engineering aspirants.</p></div>
+    <div class="profile-hero-aside"><span>EXAM CYCLE</span><strong>GATE CE <b>2027</b></strong><small>Practice · Progress · Rankings</small></div>
+  </section>`;
+}
 async function renderProfile() {
-  if (!authUser) { app.innerHTML = `${header()}<main class="page home-page"><section class="surface empty-state"><strong>Sign in to view your profile</strong><button class="primary-button" data-action="auth-login">Sign in with Google</button></section></main>`; return; }
+  if (!authUser) {
+    app.innerHTML = `${header()}<main class="page home-page profile-page">
+      ${profileHeroMarkup()}
+      <section class="surface profile-signin-card"><div class="profile-signin-mark" aria-hidden="true">◎</div><div><h2>Sign in to view your profile</h2><p>Your progress, saved practice, and leaderboard position will appear here.</p></div><button class="primary-button" data-action="auth-login">Sign in with Google</button></section>
+    </main>`;
+    return;
+  }
   const profile = SupaAuth.profile() || {}, stats = currentPracticeStats();
-  app.innerHTML = `${header()}<main class="page home-page profile-page"><section class="hero home-hero profile-hero"><div class="eyebrow">YOUR ACCOUNT</div><h1>Your profile</h1><p>Track your practice and compare your progress with other learners.</p></section><section class="surface profile-editor dashboard-card"><div class="profile-photo-preview">${profile.avatar_url ? `<img src="${esc(profile.avatar_url)}" alt="Profile photo">` : '<span>👤</span>'}</div><div class="profile-editor-copy"><h2>${esc(profile.display_name || authUser.email || 'Candidate')}</h2><small>${esc(authUser.email || '')}</small><div class="profile-form-row"><label class="small-action" for="profilePhotoInput">Change photo</label><input id="profilePhotoInput" type="file" accept="image/*" hidden><input id="profileNameInput" class="form-control" maxlength="80" value="${esc(profile.display_name || '')}" placeholder="Your name"><button class="primary-button" data-action="save-profile">Save profile</button></div></div></section><section class="profile-stats-grid"><div class="surface dashboard-card profile-stat"><span class="profile-stat-icon">🔥</span><strong>${stats.streak}</strong><span>day streak</span></div><div class="surface dashboard-card profile-stat"><span class="profile-stat-icon">✓</span><strong>${stats.solved}</strong><span>questions solved</span></div><div class="surface dashboard-card profile-stat"><span class="profile-stat-icon">▤</span><strong>${stats.tests}</strong><span>tests taken</span></div></section><section class="surface leaderboard-card dashboard-card"><div class="home-section-heading leaderboard-heading"><div><h2>Leaderboard</h2><p>Ranked by questions solved, then tests taken. Your row is highlighted.</p></div><span class="leaderboard-trophy">🏆</span></div><div id="leaderboardRows" class="leaderboard-rows"><p class="muted">Loading leaderboard…</p></div></section><p class="muted profile-privacy-note">Leaderboard shows profile photos, names, solved-question counts, and streaks. Test history stays private.</p></main>`;
+  app.innerHTML = `${header()}<main class="page home-page profile-page">
+    ${profileHeroMarkup()}
+    <section class="surface profile-editor dashboard-card" aria-labelledby="profileEditorTitle">
+      <div class="profile-photo-preview">${profile.avatar_url ? `<img src="${esc(profile.avatar_url)}" alt="Profile photo">` : '<span aria-hidden="true">👤</span>'}</div>
+      <div class="profile-editor-copy">
+        <div class="profile-editor-heading"><div><span class="profile-field-label">ACCOUNT DETAILS</span><h2 id="profileEditorTitle">${esc(profile.display_name || authUser.email || 'Candidate')}</h2><small>${esc(authUser.email || '')}</small></div><span class="profile-account-badge">Signed in</span></div>
+        <div class="profile-form-row"><label class="small-action profile-photo-action" for="profilePhotoInput">Change photo</label><input id="profilePhotoInput" type="file" accept="image/*" hidden><label class="profile-name-field"><span class="profile-field-label">DISPLAY NAME</span><input id="profileNameInput" class="form-control" maxlength="80" value="${esc(profile.display_name || '')}" placeholder="Your name" autocomplete="name"></label><button class="primary-button profile-save-button" data-action="save-profile">Save profile</button></div>
+      </div>
+    </section>
+    <section class="profile-stats-grid" aria-label="Practice summary"><div class="surface dashboard-card profile-stat"><span class="profile-stat-icon" aria-hidden="true">◷</span><strong>${stats.streak}</strong><span>day streak</span></div><div class="surface dashboard-card profile-stat"><span class="profile-stat-icon" aria-hidden="true">✓</span><strong>${stats.solved}</strong><span>questions solved</span></div><div class="surface dashboard-card profile-stat"><span class="profile-stat-icon" aria-hidden="true">▤</span><strong>${stats.tests}</strong><span>tests taken</span></div></section>
+    <section class="surface leaderboard-card dashboard-card"><div class="home-section-heading leaderboard-heading"><div><h2>Leaderboard</h2><p>Ranked by questions solved, then tests taken. Your row is highlighted.</p></div><span class="leaderboard-trophy">🏆</span></div><div id="leaderboardRows" class="leaderboard-rows"><p class="muted">Loading leaderboard…</p></div></section>
+    <p class="muted profile-privacy-note">Leaderboard shows profile photos, names, solved-question counts, and streaks. Test history stays private.</p>
+  </main>`;
   try { const rows = await SupaAuth.loadLeaderboard(); const host = $('leaderboardRows'); if (host) host.innerHTML = leaderboardMarkup(rows); } catch (e) { const host = $('leaderboardRows'); if (host) host.innerHTML = '<p class="muted">Leaderboard is unavailable. Apply the latest Supabase migration.</p>'; }
 }
 function renderCollection(which) {
