@@ -50,6 +50,15 @@
     updateProfile,
     uploadAvatar,
     loadLeaderboard,
+    createDuel,
+    joinDuel,
+    setDuelReady,
+    loadDuelRoom,
+    loadDuelAnswers,
+    submitDuelAnswer,
+    advanceDuel,
+    loadDuelHistory,
+    subscribeDuel,
     submitReport,
   };
   window.SupaAuth = api;
@@ -100,6 +109,7 @@
   // ── Auth Actions ──────────────────────────────────────────────────────────
   async function signInWithGoogle() {
     if (!_client) return;
+    try { sessionStorage.setItem('gate-ce-auth-return-hash', window.location.hash || '#home'); } catch {}
     // This is the app destination after Supabase finishes OAuth. Google's
     // authorized redirect URI is the Supabase callback URL shown in
     // supabase-config.js, not this application URL.
@@ -180,7 +190,13 @@
     if (error) throw error;
     const attempts = state.history || [], solved = new Set();
     for (const attempt of attempts) for (const [qid, grade] of Object.entries(attempt.evaluations || {})) if (grade?.status && !['unanswered', 'pending'].includes(grade.status)) solved.add(qid);
+    let duels = [];
+    try {
+      duels = await loadDuelHistory();
+      for (const room of duels) for (const answer of room.answers || []) if (answer.answer_status === 'answered') solved.add(room.question_ids[answer.question_index]);
+    } catch (error) { console.warn('[CloudSync] duel stats unavailable', error); }
     const practiceDays = new Set(attempts.map(a => new Date(a.endedAt).toISOString().slice(0, 10)));
+    for (const room of duels) if (room.completed_at) practiceDays.add(new Date(room.completed_at).toISOString().slice(0, 10));
     let streak = 0, cursor = new Date();
     if (!practiceDays.has(cursor.toISOString().slice(0, 10))) cursor.setUTCDate(cursor.getUTCDate() - 1);
     while (practiceDays.has(cursor.toISOString().slice(0, 10))) { streak++; cursor.setUTCDate(cursor.getUTCDate() - 1); }
@@ -204,6 +220,79 @@
     const { data, error } = await _client.rpc('get_public_leaderboard_v2');
     if (error) throw error;
     return data || [];
+  }
+
+  async function createDuel({ subjects, questions, secondsPerQuestion }) {
+    if (!_client || !_session) throw new Error('Sign in to create a duel.');
+    const { data, error } = await _client.rpc('create_duel', {
+      p_subjects: subjects, p_questions: questions, p_seconds_per_question: secondsPerQuestion,
+    });
+    if (error) throw error;
+    return data;
+  }
+
+  async function joinDuel(code) {
+    if (!_client || !_session) throw new Error('Sign in to join a duel.');
+    const { data, error } = await _client.rpc('join_duel', { p_code: code });
+    if (error) throw error;
+    if (data?.error) throw new Error(data.error);
+    return data;
+  }
+
+  async function setDuelReady(roomId, ready) {
+    if (!_client || !_session) throw new Error('Sign in to ready up.');
+    const { data, error } = await _client.rpc('set_duel_ready', { p_room_id: roomId, p_ready: Boolean(ready) });
+    if (error) throw error;
+    return data;
+  }
+
+  async function loadDuelRoom(roomId) {
+    if (!_client || !_session) throw new Error('Sign in to open this duel.');
+    const { data, error } = await _client.from('duel_rooms').select('*').eq('id', roomId).single();
+    if (error) throw error;
+    return data;
+  }
+
+  async function loadDuelAnswers(roomId) {
+    if (!_client || !_session) throw new Error('Sign in to view duel answers.');
+    const { data, error } = await _client.from('duel_answers').select('*').eq('room_id', roomId).order('question_index');
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function submitDuelAnswer(roomId, questionIndex, selectedAnswer) {
+    if (!_client || !_session) throw new Error('Sign in to answer a duel.');
+    const { data, error } = await _client.rpc('submit_duel_answer', {
+      p_room_id: roomId, p_question_index: questionIndex,
+      p_selected_answer: selectedAnswer === undefined ? null : selectedAnswer,
+    });
+    if (error) throw error;
+    return data;
+  }
+
+  async function advanceDuel(roomId) {
+    if (!_client || !_session) throw new Error('Sign in to continue this duel.');
+    const { data, error } = await _client.rpc('advance_duel', { p_room_id: roomId });
+    if (error) throw error;
+    return data;
+  }
+
+  async function loadDuelHistory() {
+    if (!_client || !_session) return [];
+    const uid = _session.user.id;
+    const { data: rooms, error } = await _client.from('duel_rooms').select('*')
+      .or(`host_user.eq.${uid},guest_user.eq.${uid}`).eq('status', 'completed').order('completed_at', { ascending: false });
+    if (error) throw error;
+    return Promise.all((rooms || []).map(async room => ({ ...room, answers: await loadDuelAnswers(room.id) })));
+  }
+
+  function subscribeDuel(roomId, onChange) {
+    if (!_client || !_session) throw new Error('Sign in to join a duel.');
+    const channel = _client.channel(`duel-${roomId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'duel_rooms', filter: `id=eq.${roomId}` }, onChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'duel_answers', filter: `room_id=eq.${roomId}` }, onChange)
+      .subscribe();
+    return () => { _client?.removeChannel(channel); };
   }
 
   async function submitReport(report) {

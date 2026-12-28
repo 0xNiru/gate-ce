@@ -35,6 +35,36 @@ let autoBackupTimer = null;
 let autoBackupBusy = false;
 let pendingRestore = null;
 let customBuilder = { subjects: [], topics: [], types: ['MCQ','MSQ','NAT'], source: 'all', count: 30, durationMinutes: 60, title: '' };
+let duelRoomId = localStorage.getItem('gate-ce-active-duel') || '';
+let duelRoom = null, duelAnswers = [], duelMode = 'create', duelJoinCode = '';
+let duelDraftAnswer = null, duelChannelCleanup = null, duelPollTimer = null, duelClockTimer = null;
+let duelStateSignature = '', duelLastIndex = -1, duelFinishRequested = false;
+let duelLoadBusy = false;
+let duelReviewOpen = false, profileDuelHistory = [];
+let duelSoundEnabled = false, duelAudioContext = null, duelAudioLoop = null, duelAudioGain = null, duelAudioBeat = 0;
+let duelLastErrorAt = 0;
+try { duelSoundEnabled = localStorage.getItem('gate-ce-duel-sound') === 'on'; } catch {}
+
+function duelSoundToggleMarkup(){return `<button class="icon-button duel-sound-toggle" data-action="duel-sound-toggle" aria-pressed="${duelSoundEnabled}" aria-label="Duel sound ${duelSoundEnabled?'on':'off'}" title="Duel sound ${duelSoundEnabled?'on':'off'}">${duelSoundEnabled?'♫':'♪'} <span>Sound ${duelSoundEnabled?'on':'off'}</span></button>`;}
+function duelAudioReady(){
+  if(!duelSoundEnabled)return null;
+  const AudioCtor=window.AudioContext||window.webkitAudioContext;if(!AudioCtor)return null;
+  if(!duelAudioContext){duelAudioContext=new AudioCtor();duelAudioGain=duelAudioContext.createGain();duelAudioGain.gain.value=.12;duelAudioGain.connect(duelAudioContext.destination);}
+  if(duelAudioContext.state==='suspended')duelAudioContext.resume().catch(()=>{});
+  if(!duelAudioLoop){
+    const ctx=duelAudioContext,now=ctx.currentTime;
+    for(const [frequency,volume] of [[55,.09],[82.41,.045]]){const osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='sine';osc.frequency.value=frequency;gain.gain.value=volume;osc.connect(gain);gain.connect(duelAudioGain);osc.start(now);}
+    const notes=[220,261.63,329.63,293.66,220,196,261.63,329.63];
+    duelAudioLoop=setInterval(()=>{if(!duelSoundEnabled||!duelAudioContext||duelAudioContext.state!=='running')return;const t=duelAudioContext.currentTime,n=notes[duelAudioBeat++%notes.length],osc=duelAudioContext.createOscillator(),gain=duelAudioContext.createGain();osc.type='triangle';osc.frequency.setValueAtTime(n,t);osc.frequency.exponentialRampToValueAtTime(n*.985,t+.22);gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.11,t+.018);gain.gain.exponentialRampToValueAtTime(.0001,t+.6);osc.connect(gain);gain.connect(duelAudioGain);osc.start(t);osc.stop(t+.62);},1500);
+  }
+  return duelAudioContext;
+}
+function playDuelCue(kind='tap'){
+  const ctx=duelAudioReady();if(!ctx)return;
+  const now=ctx.currentTime,sets={tap:[[440,.08,.12]],submit:[[392,.11,.14],[587.33,.1,.22]],join:[[349.23,.09,.12],[523.25,.12,.19]],start:[[293.66,.12,.12],[440,.12,.15],[587.33,.13,.24]],reveal:[[523.25,.09,.12],[659.25,.11,.18]],win:[[392,.1,.08],[523.25,.12,.1],[783.99,.16,.32]],draw:[[392,.1,.1],[493.88,.1,.18]],loss:[[329.63,.1,.1],[261.63,.12,.22]]};
+  for(const [i,[frequency,volume,duration]] of (sets[kind]||sets.tap).entries()){const osc=ctx.createOscillator(),gain=ctx.createGain(),at=now+i*.085;osc.type=kind==='tap'?'sine':'triangle';osc.frequency.setValueAtTime(frequency,at);gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(volume,at+.012);gain.gain.exponentialRampToValueAtTime(.0001,at+duration);osc.connect(gain);gain.connect(duelAudioGain);osc.start(at);osc.stop(at+duration+.025);}
+}
+function stopDuelAudio(){if(duelAudioLoop){clearInterval(duelAudioLoop);duelAudioLoop=null;}if(duelAudioContext?.state==='running')duelAudioContext.suspend().catch(()=>{});}
 
 function loadUser() {
   try { return { ...DEFAULT_USER, ...JSON.parse(localStorage.getItem(STORE_KEY) || '{}') }; }
@@ -221,7 +251,7 @@ function showQuestionReport(id) {
 }
 function showCalculator() { dialog.classList.add('calculator-modal');dialog.classList.remove('calculator-minimized');dialog.innerHTML=window.buildScientificCalculator();dialog.showModal(); }
 function dialogClose(){if(dialog.open)dialog.close();}
-async function navigate(next, options={}) { view=next; if(options.subject!==undefined)selectedSubject=options.subject; if(options.topic!==undefined)selectedTopic=options.topic; if(options.result!==undefined)activeResult=options.result; collectionSearch=''; history.pushState({},'',`#${next}`); await ensureViewQuestions(next); render(); window.scrollTo(0,0); }
+async function navigate(next, options={}) { if(next!=='duel')stopDuelLive(); view=next; if(options.subject!==undefined)selectedSubject=options.subject; if(options.topic!==undefined)selectedTopic=options.topic; if(options.result!==undefined)activeResult=options.result; collectionSearch=''; history.pushState({},'',`#${next}`); await ensureViewQuestions(next); render(); window.scrollTo(0,0); }
 function countLabel(n, noun='question') { return `${n.toLocaleString()} ${noun}${n===1?'':'s'}`; }
 function allQuestionData() { return questions; }
 function topicLabel(topic='') { return nice(topic||'Uncategorized')||'Uncategorized'; }
@@ -343,6 +373,7 @@ function iconSvg(name) {
     mistake:'<path d="M12 3 2.8 19a1.3 1.3 0 0 0 1.1 2h16.2a1.3 1.3 0 0 0 1.1-2L12 3Z"/><path d="M12 9v5m0 3h.01"/>',
     backup:'<path d="M4 7.5h16v13H4zM3 4h18v3.5H3z"/><path d="M12 10v7m-3-3 3 3 3-3"/>',
     restore:'<path d="M4 7.5h16v13H4zM3 4h18v3.5H3z"/><path d="M12 17v-7m-3 3 3-3 3 3"/>',
+    duel:'<path d="M4 5h6v6H4zM14 13h6v6h-6z"/><path d="m10 8 4 4m-4 4-4-4m8-4 4-4m-4 12 4 4"/>',
     moon:'<path d="M20.4 15.2A8.5 8.5 0 0 1 8.8 3.6 8.7 8.7 0 1 0 20.4 15.2Z"/>',
     sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>'
   };
@@ -358,9 +389,10 @@ async function loadDataset() {
   subjects=questionManifest.subjects.map(entry=>entry.subject).sort((a,b)=>a.localeCompare(b));
   topicsBySubject=new Map(questionManifest.subjects.map(entry=>[entry.subject,new Map(entry.topics.map(topic=>[topicKey(topic.name),topic.name]))]));
   if(user.theme==='dark')document.body.classList.add('dark');
-  const hash=location.hash.replace('#','').split('/')[0];
+  const hash=location.hash.replace('#','').split(/[/?]/)[0];
+  const codeMatch=location.hash.match(/[?&]code=([A-Fa-f0-9]{8})/);if(codeMatch){duelMode='join';duelJoinCode=codeMatch[1].toUpperCase();}
   if(hash==='results'&&user.history.length){view='results';activeResult=user.history[0].id;}
-  else if(['subject','topic','year','custom','analytics','bookmarks','mistakes','profile'].includes(hash))view=hash;
+  else if(['subject','topic','year','custom','analytics','bookmarks','mistakes','profile','duel'].includes(hash))view=hash;
   else if(hash==='exam'&&user.activeExam)view='exam';
   if((view==='subject'||view==='topic')&&!selectedSubject)selectedSubject=subjects[0];
   try { await loadMadeEasyCatalog(); } catch (error) { console.warn('[MadeEasy] catalog unavailable:', error); }
@@ -415,12 +447,13 @@ function header() {
   const active=({home:['home','subject','topic','year'],analytics:['analytics'],bookmarks:['bookmarks'],mistakes:['mistakes']});
   return `<header class="app-header ${examView?'exam-app-header':''}">
     <a class="brand" href="#home" data-action="go" data-view="home"><span class="brand-mark"><img src="assets/gate-ce-mark.png?v=1" alt=""></span><span class="brand-copy"><strong>GATE CE</strong><small>PREVIOUS YEAR PRACTICE</small></span></a>
-    <nav class="header-nav"><button class="nav-link ${active.home?.includes(view)?'active':''}" data-action="go" data-view="home">${iconSvg('grid')}<span>Question Library</span></button><button class="nav-link ${view==='custom'?'active':''}" data-action="go" data-view="custom">${iconSvg('math')}<span>Custom Test</span></button><button class="nav-link ${view==='analytics'?'active':''}" data-action="go" data-view="analytics">${iconSvg('math')}<span>Analytics</span></button><button class="nav-link ${view==='bookmarks'?'active':''}" data-action="go" data-view="bookmarks">${iconSvg('bookmark')}<span>Bookmarks</span><span class="nav-count">${user.bookmarks.length||''}</span></button><button class="nav-link ${view==='mistakes'?'active':''}" data-action="go" data-view="mistakes">${iconSvg('mistake')}<span>Mistakes</span><span class="nav-count">${user.mistakes.length||''}</span></button></nav>
+    <nav class="header-nav"><button class="nav-link ${active.home?.includes(view)?'active':''}" data-action="go" data-view="home">${iconSvg('grid')}<span>Question Library</span></button><button class="nav-link ${view==='custom'?'active':''}" data-action="go" data-view="custom">${iconSvg('math')}<span>Custom Test</span></button><button class="nav-link ${view==='duel'?'active':''}" data-action="go" data-view="duel">${iconSvg('duel')}<span>Duel</span></button><button class="nav-link ${view==='analytics'?'active':''}" data-action="go" data-view="analytics">${iconSvg('math')}<span>Analytics</span></button><button class="nav-link ${view==='bookmarks'?'active':''}" data-action="go" data-view="bookmarks">${iconSvg('bookmark')}<span>Bookmarks</span><span class="nav-count">${user.bookmarks.length||''}</span></button><button class="nav-link ${view==='mistakes'?'active':''}" data-action="go" data-view="mistakes">${iconSvg('mistake')}<span>Mistakes</span><span class="nav-count">${user.mistakes.length||''}</span></button></nav>
     <div class="header-tools"><button class="header-button" data-action="backup">${iconSvg('backup')}<span>Backup</span>${backupAttention()}</button></div>
-  </header><div class="app-topbar"><label class="global-search"><span aria-hidden="true">⌕</span><input id="globalSearch" type="search" value="${esc(globalSearchTerm)}" placeholder="Search questions, topics, years…" autocomplete="off"><kbd>Ctrl K</kbd></label><div class="topbar-tools"><button class="icon-button" data-action="theme" aria-label="${user.theme==='dark'?'Switch to light theme':'Switch to dark theme'}" title="${user.theme==='dark'?'Switch to light theme':'Switch to dark theme'}">${iconSvg(user.theme==='dark'?'sun':'moon')}</button>${authHeaderButton()}</div></div>`;
+  </header><div class="app-topbar"><label class="global-search"><span aria-hidden="true">⌕</span><input id="globalSearch" type="search" value="${esc(globalSearchTerm)}" placeholder="Search questions, topics, years…" autocomplete="off"><kbd>Ctrl K</kbd></label><div class="topbar-tools">${view==='duel'?duelSoundToggleMarkup():''}<button class="icon-button" data-action="theme" aria-label="${user.theme==='dark'?'Switch to light theme':'Switch to dark theme'}" title="${user.theme==='dark'?'Switch to light theme':'Switch to dark theme'}">${iconSvg(user.theme==='dark'?'sun':'moon')}</button>${authHeaderButton()}</div></div>`;
 }
 function render() {
   clearInterval(timerHandle); timerHandle=null;
+  if(view!=='duel'){stopDuelLive();stopDuelAudio();}
   if(!questionManifest)return;
   // Keep the editorial redesign strictly outside the examination environment.
   document.body.classList.toggle('app-redesign', view!=='exam');
@@ -430,6 +463,7 @@ function render() {
   if(view==='topic'){renderTopic();return;}
   if(view==='year'){renderYear();return;}
   if(view==='custom'){renderCustom();return;}
+  if(view==='duel'){renderDuel();return;}
   if(view==='analytics'){renderAnalytics();return;}
   if(view==='profile'){renderProfile();return;}
   if(view==='bookmarks'||view==='mistakes'){renderCollection(view);return;}
@@ -638,6 +672,67 @@ function renderHome() {
   const topicCount=totalTopicCount();
   const panels=homeProgressPanels(),panelSplit=panels.indexOf('<section class="home-bottom-grid">');
   app.innerHTML=`${header()}<main class="page home-page home-dashboard-page">${homeDashboard()}<div class="home-main-grid"><div class="home-primary"><section class="home-practice"><div class="home-section-heading"><div><h2>Start practicing</h2><p>Choose the way you want to work through the question bank.</p></div><button class="primary-button custom-test-cta" data-action="go" data-view="custom">＋ Build a custom test</button></div>${practicePickerCards()}</section></div>${panels.slice(0,panelSplit)}</div>${madeEasySection()}${panels.slice(panelSplit)}<section class="library-section home-library" id="home-library"><div class="library-section-head"><div><h2>Browse the question bank</h2><p>${countLabel(questionCount())} · ${topicCount} topics · GATE CE 2001–2026</p></div></div><div class="library-controls"><div class="search-wrap"><span class="search-icon">⌕</span><input class="search-input" id="librarySearch" placeholder="Search subjects and topics" autocomplete="off"></div><div class="segmented"><button class="segment-button active" data-action="go" data-view="home">By subject</button><button class="segment-button" data-action="go" data-view="year">By year</button></div></div><div class="subject-grid">${subjects.map(subject=>`<button class="surface subject-card browse-item" data-action="open-subject" data-subject="${esc(subject)}" data-search="${esc(`${subject} ${topicsFor(subject).join(' ')} ${manifestEntry(subject).years.map(y=>y.year).join(' ')}`.toLowerCase())}"><span class="subject-icon">${iconFor(subject)}</span><span class="subject-copy"><strong>${esc(subject)}</strong><small>${countLabel(counts.get(subject)||0)} · ${topicsFor(subject).length} topics</small></span><span class="subject-arrow">›</span></button>`).join('')}</div></section>${homeActivity()}${homePracticeHistory()}<footer class="home-footer"><span>Made with <span class="footer-heart" aria-label="love">♥</span> by <a href="https://github.com/0xniru" target="_blank" rel="noopener noreferrer">Niru</a></span></footer></main>`;
+}
+function stopDuelLive(){clearInterval(duelPollTimer);clearInterval(duelClockTimer);duelPollTimer=null;duelClockTimer=null;if(duelChannelCleanup){duelChannelCleanup();duelChannelCleanup=null;}duelStateSignature='';duelLastIndex=-1;}
+function duelRoomLink(code){return `${location.origin}${location.pathname}#duel?code=${encodeURIComponent(code)}`;}
+async function refreshDuelState(force=false){
+  if(!duelRoomId||duelLoadBusy)return;duelLoadBusy=true;
+  try{
+    let room=duelRoom;
+    if(room)room=await SupaAuth.advanceDuel(duelRoomId);
+    const previousRoom=duelRoom,previousStatus=previousRoom?.status;
+    const [freshRoom,answers]=await Promise.all([SupaAuth.loadDuelRoom(duelRoomId),SupaAuth.loadDuelAnswers(duelRoomId)]);
+    duelRoom=freshRoom;duelAnswers=answers;
+    if(previousStatus==='waiting'&&freshRoom.status==='active')playDuelCue('start');
+    else if(previousRoom?.guest_user!==freshRoom.guest_user&&freshRoom.guest_user)playDuelCue('join');
+    else if(previousRoom?.round_status!=='revealing'&&freshRoom.round_status==='revealing')playDuelCue('reveal');
+    else if(previousRoom&&freshRoom.current_question_index>previousRoom.current_question_index)playDuelCue('tap');
+    if(freshRoom.status==='completed'&&previousStatus==='active'){
+      const players=[freshRoom.host_user,freshRoom.guest_user].map(id=>{const mine=answers.filter(a=>a.user_id===id);return {id,score:mine.reduce((s,a)=>s+num(a.score),0),correct:mine.filter(a=>a.is_correct).length,unanswered:mine.filter(a=>a.answer_status==='unanswered').length,time:mine.reduce((s,a)=>s+num(a.time_ms),0)};}).sort((a,b)=>b.score-a.score||b.correct-a.correct||a.unanswered-b.unanswered||a.time-b.time);
+      const a=players[0],b=players[1],draw=Math.abs(a.score-b.score)<.001&&a.correct===b.correct&&a.unanswered===b.unanswered&&a.time===b.time;playDuelCue(draw?'draw':a.id===authUser?.id?'win':'loss');
+    }
+    if(freshRoom.status==='completed'&&previousStatus!=='completed')SupaAuth.saveCloudState(user).catch(error=>console.warn('[Duel] Could not sync duel progress',error));
+    const sig=JSON.stringify([freshRoom.status,freshRoom.guest_user,freshRoom.host_ready,freshRoom.guest_ready,freshRoom.current_question_index,freshRoom.round_status,freshRoom.current_question_started_at,freshRoom.reveal_started_at,answers.map(a=>[a.user_id,a.question_index,a.answer_status,a.selected_answer,a.is_correct])]);
+    if(force||sig!==duelStateSignature){duelStateSignature=sig;if(view==='duel')renderDuel();}
+    duelLastErrorAt=0;if(['completed','cancelled'].includes(freshRoom.status))stopDuelLive();
+    if(freshRoom.status==='active')startDuelClock();else{clearInterval(duelClockTimer);duelClockTimer=null;}
+  }catch(error){if(view==='duel'&&Date.now()-duelLastErrorAt>12000){duelLastErrorAt=Date.now();toast(error.message||'Could not refresh this duel. Retrying automatically.');}}
+  finally{duelLoadBusy=false;}
+}
+function adoptDuelRoom(room){stopDuelLive();duelRoom=room;duelRoomId=room.id;duelReviewOpen=false;localStorage.setItem('gate-ce-active-duel',room.id);if(['waiting','active'].includes(room.status)){duelChannelCleanup=SupaAuth.subscribeDuel(room.id,()=>refreshDuelState());duelPollTimer=setInterval(()=>refreshDuelState(),1000);refreshDuelState(true);}else renderDuel();}
+function activeDuelIndex(){return Math.max(0,Math.min((duelRoom?.question_count||1)-1,num(duelRoom?.current_question_index)));}
+function duelElapsed(){return duelRoom?.current_question_started_at?Math.max(0,(Date.now()-new Date(duelRoom.current_question_started_at).getTime())/1000):0;}
+function startDuelClock(){if(duelClockTimer||!duelRoom||duelRoom.status!=='active')return;duelClockTimer=setInterval(()=>{if(view!=='duel'||!duelRoom||duelRoom.status!=='active')return;const timer=$('duelTimerValue');if(!timer)return;if(duelRoom.round_status==='revealing'){const remaining=4-(Date.now()-new Date(duelRoom.reveal_started_at).getTime())/1000;timer.textContent=fmtTime(Math.max(0,remaining));}else timer.textContent=fmtTime(Math.max(0,duelRoom.seconds_per_question-duelElapsed()));},200);}
+function duelAnswerTag(label,answer,q){const text=answer?.answer_status==='unanswered'?'No answer':answerLabel(q,answer?.selected_answer);return `<span class="duel-answer-tag ${answer?.is_correct?'is-correct':answer?.answer_status==='unanswered'?'is-unanswered':'is-incorrect'}"><small>${esc(label)}</small><strong>${esc(text)}</strong><em>${answer?.answer_status==='unanswered'?'Timed out':answer?.is_correct?'Correct':'Incorrect'}</em></span>`;}
+function duelRevealMarkup(q,index){const mine=duelAnswers.find(a=>a.user_id===authUser?.id&&a.question_index===index);const opponentId=duelRoom.host_user===authUser?.id?duelRoom.guest_user:duelRoom.host_user;const other=duelAnswers.find(a=>a.user_id===opponentId&&a.question_index===index);const opponentName=duelRoom.host_user===opponentId?duelRoom.host_name:duelRoom.guest_name;return `<article class="surface duel-question duel-reveal"><div class="duel-question-kicker">QUESTION ${index+1} REVEAL<span>Correct answer shown</span></div><div class="duel-question-body question-markup">${renderQuestionContent(q)}</div><div class="duel-answer-tags">${duelAnswerTag('You chose',mine,q)}${duelAnswerTag(`${opponentName||'Opponent'} chose`,other,q)}</div><div class="duel-correct-answer"><small>CORRECT ANSWER</small><strong>${esc(q.type==='NAT'?natKeyLabel(q.natAnswer):answerLabel(q,q.correctAnswer||[]))}</strong></div><p class="duel-reveal-next">Next question starts shortly…</p></article>`;}
+function duelQuestionMarkup(q,index){const prior=duelAnswers.find(a=>a.user_id===authUser?.id&&a.question_index===index);const answer=prior?.selected_answer??duelDraftAnswer;const options=(q.options||[]).map(o=>{const checked=Array.isArray(answer)?answer.map(String).includes(String(o.key)):String(answer??'')===String(o.key);return `<label class="duel-option"><input class="duel-answer-input" type="${q.type==='MSQ'?'checkbox':'radio'}" name="duel-answer" value="${esc(o.key)}" ${checked?'checked':''}><span><strong>${esc(o.key)}.</strong> ${renderRich(o.html||esc(o.text||''),q,true,o.images?.length?o.images:q.images||[])}</span></label>`;}).join('');return `<article class="surface duel-question"><div class="duel-question-kicker">QUESTION ${index+1} OF ${duelRoom.question_count}<span>${esc(q.type||'GATE CE')} · ${num(q.marks)} MARK${num(q.marks)===1?'':'S'}</span></div><div class="duel-question-body question-markup">${renderQuestionContent(q)}</div>${q.type==='NAT'?`<label class="duel-nat-wrap">Your numerical answer<input class="form-control duel-nat-input" inputmode="decimal" value="${esc(answer??'')}" placeholder="Enter your answer" ${prior?'disabled':''}></label>`:`<fieldset class="duel-options" ${prior?'disabled':''}>${options}</fieldset>`}${prior?'<div class="duel-waiting-answer"><strong>Answer locked</strong><span>Waiting for your opponent to submit or the timer to end.</span></div>':`<button class="primary-button duel-submit-answer" data-action="duel-submit-answer">Submit answer</button>`}</article>`;}
+function duelPlayerStats(id){const answers=duelAnswers.filter(a=>a.user_id===id);return {score:answers.reduce((sum,a)=>sum+num(a.score),0),correct:answers.filter(a=>a.is_correct).length,unanswered:answers.filter(a=>a.answer_status==='unanswered').length,time:answers.reduce((sum,a)=>sum+num(a.time_ms),0)};}
+function duelResultMarkup(){
+  const players=[{id:duelRoom.host_user,name:duelRoom.host_name||'Player 1'},{id:duelRoom.guest_user,name:duelRoom.guest_name||'Player 2'}].map(player=>({...player,...duelPlayerStats(player.id)})).sort((a,b)=>b.score-a.score||b.correct-a.correct||a.unanswered-b.unanswered||a.time-b.time);
+  const a=players[0],b=players[1],tied=Math.abs(a.score-b.score)<.001&&a.correct===b.correct&&a.unanswered===b.unanswered&&a.time===b.time,winner=tied?null:a;
+  const review=duelReviewOpen?`<section class="duel-solution-review"><div class="duel-review-heading"><div><span class="duel-overline">MATCH REVIEW</span><h3>Questions &amp; solutions</h3></div><button class="outline-button" data-action="duel-review-toggle">Close review</button></div>${duelRoom.question_ids.map((id,index)=>{const q=questionById.get(id);if(!q)return '';const own=duelAnswers.find(row=>row.user_id===authUser?.id&&row.question_index===index);const opponentId=duelRoom.host_user===authUser?.id?duelRoom.guest_user:duelRoom.host_user;const other=duelAnswers.find(row=>row.user_id===opponentId&&row.question_index===index);const solution=q.explanationHtml?renderRich(q.explanationHtml,q,false,q.explanationImages||[]):esc(q.explanationText||'No worked solution is available for this question.');return `<details class="duel-review-item" ${index===0?'open':''}><summary><strong>Question ${index+1}</strong><span>${own?.is_correct?'Correct':own?.answer_status==='unanswered'?'Unanswered':'Incorrect'} · ${esc(q.subject)}</span></summary><div class="duel-review-content"><div class="question-markup">${renderQuestionContent(q)}</div><div class="duel-review-answers">${duelAnswerTag('You chose',own,q)}${duelAnswerTag(duelRoom.host_user===opponentId?duelRoom.host_name:duelRoom.guest_name,other,q)}</div>${q.type!=='NAT'?`<div class="review-options">${(q.options||[]).map(option=>`<div class="review-option ${(q.correctAnswer||[]).map(String).includes(String(option.key))?'correct':''}"><strong>${esc(option.key)}.</strong> ${renderRich(option.html||esc(option.text||''),q,true,option.images?.length?option.images:q.images||[])}</div>`).join('')}</div>`:''}<div class="duel-correct-answer"><small>CORRECT ANSWER</small><strong>${esc(q.type==='NAT'?natKeyLabel(q.natAnswer):answerLabel(q,q.correctAnswer||[]))}</strong></div><div class="duel-solution"><span>WORKED SOLUTION</span>${solution}</div></div></details>`;}).join('')}</section>`:'';
+  return `<section class="surface duel-results"><div class="duel-results-mark">${winner?'勝':'対'}</div><span class="eyebrow">DUEL COMPLETE</span><h2>${winner?`${esc(winner.name)} takes the match`:'A draw'}</h2><p>${winner?`${winner.correct} correct · ${winner.score.toFixed(2)} marks · ${winner.unanswered} unanswered`:'Both players finished level after all tie-breakers.'}</p><div class="duel-leaderboard">${players.map((player,i)=>`<div class="duel-rank-row ${i===0&&winner?'duel-rank-winner':''}"><span class="duel-rank">${i+1}</span><span class="duel-rank-name"><strong>${esc(player.name)}</strong><small>${player.correct} correct · ${player.unanswered} unanswered · ${fmtDuration(Math.round(player.time/1000))}</small></span><strong class="duel-rank-score">${player.score.toFixed(2)}<small> marks</small></strong></div>`).join('')}</div><div class="duel-result-actions"><button class="primary-button" data-action="duel-review-toggle">${duelReviewOpen?'Hide':'Review questions & solutions'}</button><button class="outline-button" data-action="duel-new">Create another duel</button></div>${review}</section>`;
+}
+function renderDuel(){
+  const authenticated=!!authUser,room=duelRoom,identity=authUser?.id;
+  if(authenticated&&room&&duelRoomId&&!duelPollTimer&&['waiting','active'].includes(room.status)){adoptDuelRoom(room);return;}
+  if(authenticated&&duelRoomId&&!room){app.innerHTML=`${header()}<main class="page duel-page"><section class="surface duel-loading"><strong>Opening your duel…</strong></section></main>`;SupaAuth.loadDuelRoom(duelRoomId).then(found=>{if(duelJoinCode&&found.code!==duelJoinCode){duelRoomId='';localStorage.removeItem('gate-ce-active-duel');renderDuel();return;}adoptDuelRoom(found);}).catch(()=>{duelRoomId='';localStorage.removeItem('gate-ce-active-duel');renderDuel();});return;}
+  if(room?.id){const isHost=room.host_user===identity,meReady=isHost?room.host_ready:room.guest_ready,opponent=room.guest_user? (isHost?room.guest_name:room.host_name):null;
+    if(room.status==='waiting'){app.innerHTML=`${header()}<main class="page duel-page"><section class="duel-hero"><div><span class="eyebrow">GATE CE · HEAD TO HEAD</span><h1>Your opponent is in sight.</h1><p>Share the invite and get both players ready. The match begins as soon as you both are set.</p></div><div class="duel-hero-mark">対</div></section><section class="surface duel-lobby"><div class="duel-lobby-head"><div><span class="duel-overline">DUEL ROOM</span><h2>Waiting for the match</h2><p>${esc(room.subjects.join(' · '))} · ${room.question_count} questions · ${room.seconds_per_question}s each</p></div><div class="duel-code-box"><small>INVITE CODE</small><strong>${esc(room.code)}</strong><button class="outline-button" data-action="duel-copy">Copy invite link</button></div></div><div class="duel-player-grid"><div class="duel-player-card"><span class="duel-player-index">01</span><strong>${esc(room.host_name||'Host')}</strong><span class="duel-ready-state ${room.host_ready?'ready':''}">${room.host_ready?'Ready':'Preparing'}</span></div><div class="duel-versus">VS</div><div class="duel-player-card ${room.guest_user?'':'duel-player-empty'}"><span class="duel-player-index">02</span><strong>${esc(opponent||'Opponent needed')}</strong><span class="duel-ready-state ${room.guest_ready?'ready':''}">${room.guest_user?(room.guest_ready?'Ready':'Preparing'):'Share the code to invite'}</span></div></div><div class="duel-lobby-footer"><span>${room.guest_user?'Both players need to mark ready.':'Your opponent can join with the code or invite link.'}</span><button class="primary-button" data-action="duel-ready" ${!room.guest_user?'disabled':''}>${meReady?'Cancel ready':'I’m ready'}</button></div></section></main>`;return;}
+    if(room.status==='cancelled'){app.innerHTML=`${header()}<main class="page duel-page"><section class="surface duel-results"><span class="eyebrow">ROOM CLOSED</span><h2>This invite has expired.</h2><p>Create a new duel room and share its fresh code.</p><button class="primary-button" data-action="duel-new">Back to duel setup</button></section></main>`;return;}
+    if(room.status==='active'){
+      const index=activeDuelIndex(),q=questionById.get(room.question_ids[index]);
+      if(!q){app.innerHTML=`${header()}<main class="page duel-page"><section class="surface duel-loading"><strong>Loading the duel questions…</strong><p>Preparing ${esc(room.subjects.join(', '))}.</p></section></main>`;ensureQuestionsForSubjects(room.subjects).then(()=>{if(view==='duel')renderDuel();}).catch(()=>toast('Could not load duel questions.'));return;}
+      const elapsed=duelElapsed(),isReveal=room.round_status==='revealing';
+      const secondsLeft=isReveal?4-(Date.now()-new Date(room.reveal_started_at).getTime())/1000:room.seconds_per_question-elapsed;
+      app.innerHTML=`${header()}<main class="page duel-page"><section class="duel-match-head"><div><span class="eyebrow">LIVE DUEL · ${esc(room.subjects.join(' / '))}</span><h1>${isReveal?'Answer check.':'One question at a time.'}</h1><p>${isReveal?'Compare both answers before the next round.':'Your opponent’s answer stays hidden until you both submit or time runs out.'}</p></div><div class="duel-live-timer"><small>${isReveal?'NEXT QUESTION':'TIME LEFT'}</small><strong id="duelTimerValue">${fmtTime(secondsLeft)}</strong></div></section><div class="duel-match-meta"><span>QUESTION ${index+1} <i>/ ${room.question_count}</i></span><span>${esc(room.host_name)} <b>VS</b> ${esc(room.guest_name||'Opponent')}</span></div>${isReveal?duelRevealMarkup(q,index):duelQuestionMarkup(q,index)}</main>`;
+      duelLastIndex=index;return;
+    }
+    if(room.status==='completed'&&room.question_ids.some(id=>!questionById.has(id))){app.innerHTML=`${header()}<main class="page duel-page"><section class="surface duel-loading"><strong>Preparing your duel review…</strong></section></main>`;ensureQuestionsForSubjects(room.subjects).then(()=>{if(view==='duel')renderDuel();}).catch(()=>toast('Could not load review questions.'));return;}
+    app.innerHTML=`${header()}<main class="page duel-page"><section class="duel-hero"><div><span class="eyebrow">GATE CE · HEAD TO HEAD</span><h1>The final score is in.</h1><p>Two candidates. One question set. Here’s how the match played out.</p></div><div class="duel-hero-mark">勝</div></section>${duelResultMarkup()}</main>`;return;
+  }
+  const subjectChoices=subjects.map(s=>`<label class="duel-subject-choice"><input type="checkbox" class="duel-subject-input" value="${esc(s)}" checked><span>${esc(s)}</span></label>`).join('');
+  app.innerHTML=`${header()}<main class="page duel-page"><section class="duel-hero"><div><span class="eyebrow">GATE CE · HEAD TO HEAD</span><h1>Put your practice to the test.</h1><p>Challenge a fellow aspirant in a timed question set. Compare accuracy and speed when the final bell rings.</p></div><div class="duel-hero-mark">対</div></section>${!authenticated?`<section class="surface duel-signin"><strong>Sign in to enter the arena</strong><p>Both candidates need a GATE CE account to join the same live duel.</p><button class="primary-button" data-action="auth-login">Sign in with Google</button></section>`:''}<div class="duel-choice-grid"><button class="surface duel-choice-card ${duelMode==='create'?'selected':''}" data-action="duel-mode" data-mode="create"><span class="duel-choice-number">01</span><span class="duel-choice-icon">↗</span><strong>Create a duel</strong><small>Set the subjects and pace, then invite a friend.</small><span class="duel-choice-link">Set up a match <b>→</b></span></button><button class="surface duel-choice-card ${duelMode==='join'?'selected':''}" data-action="duel-mode" data-mode="join"><span class="duel-choice-number">02</span><span class="duel-choice-icon">↘</span><strong>Join a duel</strong><small>Enter the eight character code your opponent shared.</small><span class="duel-choice-link">Enter invite code <b>→</b></span></button></div>${duelMode==='create'?`<section class="surface duel-setup"><div class="duel-setup-heading"><div><span class="duel-overline">MATCH SETTINGS</span><h2>Choose your battleground</h2></div><span class="duel-setup-note">Both players receive the same questions</span></div><fieldset class="duel-subject-grid"><legend>Subjects <small>Choose one or more</small></legend>${subjectChoices}</fieldset><div class="duel-settings-grid"><label>Questions per duel<select id="duelQuestionCount" class="form-control"><option>5</option><option>10</option><option>15</option><option>20</option></select></label><label>Timer per question<select id="duelSeconds" class="form-control"><option value="30">30 seconds</option><option value="45">45 seconds</option><option value="60" selected>60 seconds</option><option value="90">90 seconds</option><option value="120">2 minutes</option></select></label></div><button class="primary-button" data-action="duel-create">Create duel room <span>→</span></button></section>`:`<section class="surface duel-setup duel-join-form"><span class="duel-overline">INVITE CODE</span><h2>Join your opponent</h2><p>Enter the code from the invite link, or open the link directly.</p><label>Eight character code<input id="duelJoinCode" class="form-control duel-code-input" maxlength="8" autocomplete="one-time-code" placeholder="A1B2C3D4" value="${esc(duelJoinCode)}"></label><button class="primary-button" data-action="duel-join">Join duel <span>→</span></button></section>`}</main>`;
 }
 function renderSubject() {
   const subject=selectedSubject||subjects[0];const topics=topicsFor(subject);const counts=new Map(topics.map(t=>[t,qsForTopic(subject,t).length]));
@@ -1028,14 +1123,22 @@ function renderAnalytics() {
   const analyticsHero=app.querySelector('.analytics-hero');
   if(analyticsHero){const tools=document.createElement('div');tools.className='analytics-export-actions';tools.append(createPdfExportButton());analyticsHero.after(tools);}
 }
-function currentPracticeStats() {
+function currentPracticeStats(duels=[]) {
   const solved = new Set();
   for (const attempt of user.history || []) for (const [id, grade] of Object.entries(attempt.evaluations || {})) if (grade?.status && grade.status !== 'unanswered' && grade.status !== 'pending') solved.add(id);
+  for(const room of duels)for(const answer of room.answers||[])if(answer.answer_status==='answered')solved.add(room.question_ids[answer.question_index]);
   const days = new Set((user.history || []).map(a => new Date(a.endedAt).toLocaleDateString('en-CA')));
+  for(const room of duels)if(room.completed_at)days.add(new Date(room.completed_at).toLocaleDateString('en-CA'));
   let streak = 0, day = new Date();
   if (!days.has(day.toLocaleDateString('en-CA'))) day.setDate(day.getDate() - 1);
   while (days.has(day.toLocaleDateString('en-CA'))) { streak++; day.setDate(day.getDate() - 1); }
   return { solved: solved.size, tests: (user.history || []).length, streak };
+}
+function profileDuelHistoryMarkup(rooms){
+  if(!rooms.length)return `<section class="surface profile-duel-history"><div class="profile-duel-history-head"><div><span class="profile-field-label">HEAD TO HEAD</span><h2>Duel history</h2></div><span class="profile-duel-count">0 duels</span></div><p class="muted">Completed matches will be saved here with scores and question review.</p></section>`;
+  const ownId=authUser?.id;
+  const rows=rooms.map(room=>{const mine=room.host_user===ownId,opponent=mine?room.guest_name:room.host_name,opponentId=mine?room.guest_user:room.host_user;const own=room.answers.filter(a=>a.user_id===ownId),other=room.answers.filter(a=>a.user_id===opponentId);const stats=list=>({score:list.reduce((s,a)=>s+num(a.score),0),correct:list.filter(a=>a.is_correct).length,unanswered:list.filter(a=>a.answer_status==='unanswered').length,time:list.reduce((s,a)=>s+num(a.time_ms),0)});const a=stats(own),b=stats(other);const win=Math.abs(a.score-b.score)<.001&&a.correct===b.correct&&a.unanswered===b.unanswered&&a.time===b.time?'Draw':a.score>b.score||a.score===b.score&&a.correct>b.correct||a.score===b.score&&a.correct===b.correct&&a.unanswered<b.unanswered||a.score===b.score&&a.correct===b.correct&&a.unanswered===b.unanswered&&a.time<b.time?'Win':'Loss';return `<article class="profile-duel-history-row"><div class="profile-duel-history-main"><span class="profile-duel-history-result ${win.toLowerCase()}">${win}</span><div><strong>vs ${esc(opponent||'Opponent')}</strong><small>${esc(room.subjects.join(' · '))} · ${dateLabel(room.completed_at)}</small></div></div><div class="profile-duel-history-score"><strong>${a.score.toFixed(2)}</strong><small>marks · ${a.correct}/${room.question_count} correct</small></div><button class="outline-button" data-action="duel-history-review" data-room-id="${esc(room.id)}">Review →</button></article>`;}).join('');
+  return `<section class="surface profile-duel-history"><div class="profile-duel-history-head"><div><span class="profile-field-label">HEAD TO HEAD</span><h2>Duel history</h2></div><span class="profile-duel-count">${rooms.length} completed</span></div><div class="profile-duel-history-list">${rows}</div></section>`;
 }
 function leaderboardMarkup(rows) {
   if (!rows.length) return '<p class="muted">No leaderboard entries yet.</p>';
@@ -1061,7 +1164,9 @@ async function renderProfile() {
     </main>`;
     return;
   }
-  const profile = SupaAuth.profile() || {}, stats = currentPracticeStats();
+  const profile = SupaAuth.profile() || {};
+  try{profileDuelHistory=await SupaAuth.loadDuelHistory();}catch(error){profileDuelHistory=[];console.warn('[Duel] Could not load profile duel history',error);}
+  const stats = currentPracticeStats(profileDuelHistory);
   app.innerHTML = `${header()}<main class="page home-page profile-page">
     ${profileHeroMarkup()}
     <section class="surface profile-editor dashboard-card" aria-labelledby="profileEditorTitle">
@@ -1072,6 +1177,7 @@ async function renderProfile() {
       </div>
     </section>
     <section class="profile-stats-grid" aria-label="Practice summary"><div class="surface dashboard-card profile-stat"><span class="profile-stat-icon" aria-hidden="true">◷</span><strong>${stats.streak}</strong><span>day streak</span></div><div class="surface dashboard-card profile-stat"><span class="profile-stat-icon" aria-hidden="true">✓</span><strong>${stats.solved}</strong><span>questions solved</span></div><div class="surface dashboard-card profile-stat"><span class="profile-stat-icon" aria-hidden="true">▤</span><strong>${stats.tests}</strong><span>tests taken</span></div></section>
+    ${profileDuelHistoryMarkup(profileDuelHistory)}
     <section class="surface leaderboard-card dashboard-card"><div class="home-section-heading leaderboard-heading"><div><h2>Leaderboard</h2><p>Ranked by questions solved, then tests taken. Your row is highlighted.</p></div><span class="leaderboard-trophy">🏆</span></div><div id="leaderboardRows" class="leaderboard-rows"><p class="muted">Loading leaderboard…</p></div></section>
     <p class="muted profile-privacy-note">Leaderboard shows profile photos, names, solved-question counts, and streaks. Test history stays private.</p>
   </main>`;
@@ -1128,6 +1234,39 @@ async function handleAction(action,el) {
     reviewFilter=el.dataset.reviewFilterOption||'all';applyReviewFilter();return;
   }
   if(action==='go'){navigate(el.dataset.view);return;}
+  if(action==='duel-sound-toggle'){
+    duelSoundEnabled=!duelSoundEnabled;try{localStorage.setItem('gate-ce-duel-sound',duelSoundEnabled?'on':'off');}catch{}
+    if(duelSoundEnabled){duelAudioReady();playDuelCue('tap');}else stopDuelAudio();renderDuel();return;
+  }
+  if(action==='duel-mode'){duelMode=el.dataset.mode;renderDuel();return;}
+  if(action==='duel-create'){
+    if(!authUser){toast('Sign in to create a duel.');return;}
+    const chosen=[...app.querySelectorAll('.duel-subject-input:checked')].map(input=>input.value),count=num($('duelQuestionCount')?.value)||5,seconds=num($('duelSeconds')?.value)||60;
+    if(!chosen.length){toast('Choose at least one subject.');return;}
+    el.disabled=true;el.textContent='Preparing questions…';
+    try{await ensureQuestionsForSubjects(chosen);const pool=questions.filter(q=>chosen.includes(q.subject)&&q.answerStatus!=='pending'&&(q.type==='NAT'?q.natAnswer!==null&&q.natAnswer!==undefined:(q.correctAnswer||[]).length));for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}const picked=pool.slice(0,count);if(picked.length<count)throw new Error(`Only ${picked.length} verified questions are available for those subjects.`);const items=picked.map(q=>({id:q.id,type:q.type,answer_key:q.type==='NAT'?q.natAnswer:q.correctAnswer,marks:num(q.marks),negative_marks:negativeMark(q)}));const room=await SupaAuth.createDuel({subjects:chosen,questions:items,secondsPerQuestion:seconds});adoptDuelRoom(room);renderDuel();}catch(error){el.disabled=false;el.innerHTML='Create duel room <span>→</span>';toast(error.message||'Could not create duel.');}return;
+  }
+  if(action==='duel-join'){
+    if(!authUser){toast('Sign in to join a duel.');return;}
+    const code=($('duelJoinCode')?.value||duelJoinCode).trim().toUpperCase();if(!/^[A-F0-9]{8}$/.test(code)){toast('Enter the eight character invite code.');return;}
+    el.disabled=true;el.textContent='Joining…';try{const room=await SupaAuth.joinDuel(code);adoptDuelRoom(room);renderDuel();}catch(error){el.disabled=false;el.innerHTML='Join duel <span>→</span>';toast(error.message||'Could not join this duel.');}return;
+  }
+  if(action==='duel-ready'){
+    try{await SupaAuth.setDuelReady(duelRoom.id,!(duelRoom.host_user===authUser.id?duelRoom.host_ready:duelRoom.guest_ready));await refreshDuelState(true);}catch(error){toast(error.message||'Could not update ready status.');}return;
+  }
+  if(action==='duel-copy'){
+    try{await navigator.clipboard.writeText(duelRoomLink(duelRoom.code));toast('Invite link copied.');}catch{toast(`Invite code: ${duelRoom.code}`);}return;
+  }
+  if(action==='duel-submit-answer'){
+    const index=activeDuelIndex(),q=questionById.get(duelRoom.question_ids[index]);if(!q)return;let answer=duelDraftAnswer;if(q.type==='NAT')answer=app.querySelector('.duel-nat-input')?.value.trim()||'';else{const selected=[...app.querySelectorAll('.duel-answer-input:checked')].map(input=>input.value);answer=q.type==='MSQ'?selected:(selected[0]||'');}
+    if(answer===''||(Array.isArray(answer)&&!answer.length)){toast('Choose or enter an answer first.');return;}
+    el.disabled=true;el.textContent='Submitting…';try{await SupaAuth.submitDuelAnswer(duelRoom.id,index,answer);playDuelCue('submit');await refreshDuelState(true);}catch(error){el.disabled=false;el.textContent='Submit answer';toast(error.message||'Could not submit answer.');}return;
+  }
+  if(action==='duel-review-toggle'){duelReviewOpen=!duelReviewOpen;renderDuel();return;}
+  if(action==='duel-history-review'){
+    try{const room=await SupaAuth.loadDuelRoom(el.dataset.roomId);await ensureQuestionsForSubjects(room.subjects);view='duel';history.pushState({},'','#duel');adoptDuelRoom(room);duelReviewOpen=true;renderDuel();window.scrollTo(0,0);}catch(error){toast(error.message||'Could not open this duel review.');}return;
+  }
+  if(action==='duel-new'){stopDuelLive();duelRoom=null;duelRoomId='';duelAnswers=[];duelMode='create';duelReviewOpen=false;duelFinishRequested=false;localStorage.removeItem('gate-ce-active-duel');renderDuel();return;}
   if(action==='toggle-custom-subject'){
     const value=el.dataset.value||'';if(!value)return;
     customBuilder.subjects=toggleCustomChoice(customBuilder.subjects,value);
@@ -1322,6 +1461,8 @@ async function handleAction(action,el) {
 
 app.addEventListener('click',e=>{const el=e.target.closest('[data-action]');if(el)handleAction(el.dataset.action,el);else if(!e.target.closest('.custom-dropdown'))app.querySelectorAll('.custom-dropdown-menu').forEach(menu=>{menu.hidden=true;menu.closest('.custom-dropdown')?.querySelector('.custom-dropdown-trigger')?.setAttribute('aria-expanded','false');});if(!e.target.closest('.review-filter')){const menu=$('reviewFilterMenu'),trigger=$('reviewFilterTrigger');if(menu&&!menu.hidden){menu.hidden=true;trigger?.setAttribute('aria-expanded','false');}}});
 app.addEventListener('input',e=>{
+  if(e.target.id==='duelJoinCode'){duelJoinCode=e.target.value.toUpperCase().replace(/[^A-F0-9]/g,'').slice(0,8);e.target.value=duelJoinCode;}
+  if(e.target.classList.contains('duel-nat-input'))duelDraftAnswer=e.target.value;
   if(e.target.id==='profilePhotoInput'&&e.target.files?.[0]){SupaAuth.uploadAvatar(e.target.files[0]).then(()=>{render();toast('Profile photo updated.');}).catch(error=>toast(error.message||'Could not upload photo.'));}
   if(e.target.id==='globalSearch'){
     globalSearchTerm=e.target.value;
@@ -1339,6 +1480,7 @@ app.addEventListener('input',e=>{
   if(e.target.classList.contains('nat-input'))updateCurrentAnswer(e.target);
 });
 app.addEventListener('change',e=>{
+  if(e.target.classList.contains('duel-answer-input')){const selected=[...app.querySelectorAll('.duel-answer-input:checked')].map(input=>input.value);duelDraftAnswer=questionById.get(duelRoom?.question_ids[activeDuelIndex()])?.type==='MSQ'?selected:(selected[0]||'');}
   if(e.target.classList.contains('answer-input')&&!e.target.classList.contains('nat-input'))updateCurrentAnswer(e.target);
   if(e.target.matches('.practice-select')){
     const button=app.querySelector(`[data-action="start-quick-practice"][data-kind="${e.target.dataset.kind}"]`);
@@ -1370,7 +1512,7 @@ getRestoreInput().addEventListener('change',async e=>{
   catch(error){toast(error.message||'Could not read this backup file.');}
   finally{e.target.value='';}
 });
-window.addEventListener('popstate',async()=>{const path=location.hash.replace('#','').split('/')[0];if(path==='results'&&user.history.length){view='results';activeResult=user.history[0].id;}else if(['home','subject','topic','year','custom','analytics','bookmarks','mistakes','profile'].includes(path))view=path;else view=user.activeExam?'exam':'home';if((view==='subject'||view==='topic')&&!selectedSubject)selectedSubject=subjects[0];await ensureViewQuestions(view);render();});
+window.addEventListener('popstate',async()=>{const path=location.hash.replace('#','').split(/[/?]/)[0];const codeMatch=location.hash.match(/[?&]code=([A-Fa-f0-9]{8})/);if(codeMatch){duelMode='join';duelJoinCode=codeMatch[1].toUpperCase();}if(path==='results'&&user.history.length){view='results';activeResult=user.history[0].id;}else if(['home','subject','topic','year','custom','analytics','bookmarks','mistakes','profile','duel'].includes(path))view=path;else view=user.activeExam?'exam':'home';if((view==='subject'||view==='topic')&&!selectedSubject)selectedSubject=subjects[0];await ensureViewQuestions(view);render();});
 document.addEventListener('keydown',e=>{
   if(view!=='exam'&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('globalSearch')?.focus();return;}
   if(e.target?.id==='globalSearch'&&e.key==='Enter'){
@@ -1399,6 +1541,8 @@ if(window.SupaAuth){
       authUser=session?.user??null;
 
       if(authUser && !prevUser){
+        let returnHash='';try{returnHash=sessionStorage.getItem('gate-ce-auth-return-hash')||'';sessionStorage.removeItem('gate-ce-auth-return-hash');}catch{}
+        if(returnHash){history.replaceState({},'',returnHash);const returnPath=returnHash.replace('#','').split(/[/?]/)[0];const codeMatch=returnHash.match(/[?&]code=([A-Fa-f0-9]{8})/);if(codeMatch){duelMode='join';duelJoinCode=codeMatch[1].toUpperCase();}if(['home','subject','topic','year','custom','analytics','bookmarks','mistakes','profile','duel'].includes(returnPath))view=returnPath;}
         // Freshly logged in – load cloud data and merge into local state
         try{
           const [cloudBookmarks,cloudMistakes,cloudHistory,cloudState]=await Promise.all([
