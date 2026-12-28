@@ -41,6 +41,8 @@ let duelDraftAnswer = null, duelDraftQuestionIndex = -1, duelChannelCleanup = nu
 let duelStateSignature = '', duelLastIndex = -1, duelFinishRequested = false;
 let duelLoadBusy = false;
 let duelReviewOpen = false, profileDuelHistory = [];
+let profileEditMode = false;
+let pendingProfilePhoto = null, pendingProfilePhotoUrl = '';
 let duelCelebratedRoomId = '';
 let duelSoundEnabled = false, duelAudioContext = null, duelAudioLoop = null, duelAudioGain = null, duelAudioBeat = 0;
 let duelLastErrorAt = 0;
@@ -460,6 +462,7 @@ function header() {
 function render() {
   clearInterval(timerHandle); timerHandle=null;
   if(view!=='duel'){stopDuelLive();stopDuelAudio();}
+  if(view!=='profile'||!authUser){profileEditMode=false;pendingProfilePhoto=null;if(pendingProfilePhotoUrl)URL.revokeObjectURL(pendingProfilePhotoUrl);pendingProfilePhotoUrl='';}
   if(!questionManifest)return;
   // Keep the editorial redesign strictly outside the examination environment.
   document.body.classList.toggle('app-redesign', view!=='exam');
@@ -660,17 +663,35 @@ function practiceCalendarHtml() {
   const summary=selectedCount===null?`${[...sessionCounts].filter(([key])=>key.startsWith(`${year}-${month}-`)).reduce((sum,[,count])=>sum+count,0)} practice session${[...sessionCounts].filter(([key])=>key.startsWith(`${year}-${month}-`)).reduce((sum,[,count])=>sum+count,0)===1?'':'s'} this month`:selectedCount?`${selectedCount} practice session${selectedCount===1?'':'s'} on ${new Date(year,month,Number(calendarSelectedDate.split('-')[2])).toLocaleDateString(undefined,{month:'short',day:'numeric'})}`:`No practice recorded on ${new Date(year,month,Number(calendarSelectedDate.split('-')[2])).toLocaleDateString(undefined,{month:'short',day:'numeric'})}`;
   return `<div id="practiceCalendar" class="practice-calendar"><div class="calendar-toolbar"><button type="button" class="calendar-nav" data-action="calendar-prev" aria-label="Previous month">‹</button><strong>${monthLabel}</strong><button type="button" class="calendar-nav" data-action="calendar-next" aria-label="Next month">›</button></div><div class="calendar-grid calendar-weekdays" aria-hidden="true">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<span>${d}</span>`).join('')}</div><div class="calendar-grid calendar-dates">${cells.join('')}</div><div class="calendar-summary"><span class="calendar-key"></span>${summary}</div></div>`;
 }
-function homePracticeHistory() {
-  const recent=user.history.slice(0,5);
-  return `<section class="home-history"><div class="home-section-heading"><div><h2>Recent practice</h2><p>Pick up where you left off and review a completed set.</p></div><button class="outline-button" data-action="go" data-view="analytics">View analytics</button></div>${recent.length?`<div class="home-history-list">${recent.map(a=>`<div class="surface home-history-row"><span class="home-history-mark" aria-hidden="true">✓</span><button class="home-history-main home-history-open" data-action="view-result" data-result="${esc(a.id)}"><strong>${esc(a.title)}</strong><small>${dateLabel(a.endedAt)} · ${a.correct} correct · ${a.incorrect} incorrect</small></button><span class="home-history-score"><strong>${num(a.score).toFixed(2)}</strong><small>of ${num(a.totalMarks).toFixed(2)} marks</small></span><button class="home-history-review" data-action="view-result" data-result="${esc(a.id)}">Review <span aria-hidden="true">→</span></button><button class="small-action" data-action="rename-history" data-result="${esc(a.id)}" title="Rename this test">Rename</button><button class="history-delete-button" data-action="delete-history" data-result="${esc(a.id)}" title="Delete this test from history" aria-label="Delete ${esc(a.title)} from history">×</button></div>`).join('')}</div>`:`<div class="surface home-history-empty"><span class="home-history-mark" aria-hidden="true">◷</span><span><strong>Your practice history will appear here</strong><small>Complete a practice set to see your score and review it later.</small></span></div>`}</section>`;
+function homePracticeHistory(duels=[]) {
+  const ownId=authUser?.id;
+  const events=[
+    ...user.history.slice(0,8).map(attempt=>({kind:'practice',at:attempt.endedAt,attempt})),
+    ...duels.filter(room=>room.completed_at).map(room=>({kind:'duel',at:room.completed_at,room}))
+  ].sort((a,b)=>new Date(b.at)-new Date(a.at)).slice(0,8);
+  const rows=events.map(event=>{
+    if(event.kind==='practice'){
+      const a=event.attempt;
+      return `<div class="surface home-history-row"><span class="home-history-mark" aria-hidden="true">✓</span><button class="home-history-main home-history-open" data-action="view-result" data-result="${esc(a.id)}"><strong>${esc(a.title)}</strong><small>${dateLabel(a.endedAt)} · ${a.correct} correct · ${a.incorrect} incorrect</small></button><span class="home-history-score"><strong>${num(a.score).toFixed(2)}</strong><small>of ${num(a.totalMarks).toFixed(2)} marks</small></span><button class="home-history-review" data-action="view-result" data-result="${esc(a.id)}">Review <span aria-hidden="true">→</span></button><button class="small-action" data-action="rename-history" data-result="${esc(a.id)}" title="Rename this test">Rename</button><button class="history-delete-button" data-action="delete-history" data-result="${esc(a.id)}" title="Delete this test from history" aria-label="Delete ${esc(a.title)} from history">×</button></div>`;
+    }
+    const room=event.room,mine=room.host_user===ownId,opponent=mine?room.guest_name:room.host_name,opponentId=mine?room.guest_user:room.host_user;
+    const own=room.answers.filter(answer=>answer.user_id===ownId),other=room.answers.filter(answer=>answer.user_id===opponentId);
+    const stats=list=>({score:list.reduce((sum,answer)=>sum+num(answer.score),0),correct:list.filter(answer=>answer.is_correct).length,incorrect:list.filter(answer=>answer.answer_status==='answered'&&!answer.is_correct).length,unanswered:list.filter(answer=>answer.answer_status==='unanswered').length,time:list.reduce((sum,answer)=>sum+num(answer.time_ms),0)});
+    const a=stats(own),b=stats(other);
+    const draw=Math.abs(a.score-b.score)<.001&&a.correct===b.correct&&a.unanswered===b.unanswered&&a.time===b.time;
+    const won=!draw&&(a.score>b.score||a.score===b.score&&a.correct>b.correct||a.score===b.score&&a.correct===b.correct&&a.unanswered<b.unanswered||a.score===b.score&&a.correct===b.correct&&a.unanswered===b.unanswered&&a.time<b.time);
+    const outcome=draw?'Draw':won?'Win':'Loss';
+    return `<div class="surface home-history-row home-duel-history-row"><span class="home-history-mark" aria-hidden="true">⚔</span><button class="home-history-main home-history-open" data-action="duel-history-review" data-room-id="${esc(room.id)}"><strong>Duel vs ${esc(opponent||'Opponent')}</strong><small>${dateLabel(room.completed_at)} · ${esc(room.subjects.join(' · '))} · ${duelOutcomeCountMarkup(a)}</small></button><span class="home-history-score"><strong>${a.score.toFixed(2)}</strong><small>marks</small></span><span class="home-duel-history-result ${outcome.toLowerCase()}">${outcome}</span></div>`;
+  }).join('');
+  return `<section class="home-history" id="homeRecentPractice"><div class="home-section-heading"><div><h2>Recent practice</h2><p>Review completed sets and duels from your practice history.</p></div><button class="outline-button" data-action="go" data-view="analytics">View analytics</button></div>${rows?`<div class="home-history-list">${rows}</div>`:`<div class="surface home-history-empty"><span class="home-history-mark" aria-hidden="true">◷</span><span><strong>Your practice history will appear here</strong><small>Complete a practice set or duel to see it here.</small></span></div>`}</section>`;
 }
 function madeEasySection() {
   if (!madeEasyCatalog.length) return '';
   const groups = [...new Set(madeEasyCatalog.map(test => test.group))];
   const count = madeEasyCatalog.reduce((sum, test) => sum + test.questionCount, 0);
-  return `<section class="made-easy-section"><div class="home-section-heading"><div><h2>Made Easy Test Series <span class="new-tag">NEW</span></h2><p>${madeEasyCatalog.length} Civil Engineering tests · ${count.toLocaleString()} questions · GATE and ESE sets · Answer keys and solutions included</p></div></div><div class="made-easy-groups">${groups.map((group, index) => {
+  return `<section class="made-easy-section"><div class="home-section-heading"><div><h2>Made Easy Test Series <span class="new-tag">NEW</span></h2><p>${madeEasyCatalog.length} Civil Engineering tests · ${count.toLocaleString()} questions · GATE and ESE sets · Answer keys and solutions included</p></div></div><div class="made-easy-groups">${groups.map(group => {
     const tests = madeEasyCatalog.filter(test => test.group === group);
-    return `<details class="made-easy-group" ${index === 0 ? 'open' : ''}><summary><strong>${esc(group)}</strong><span>${tests.length} tests</span></summary><div class="made-easy-grid">${tests.map(test => `<article class="surface made-easy-card"><div class="made-easy-card-top"><span class="made-easy-mark"><img src="assets/made-easy-logo.png?v=1" alt="Made Easy"></span><span class="new-tag">NEW</span></div><h3>${esc(test.title)}</h3><p>${test.questionCount} questions · ${fmtDuration(test.durationSeconds)} · ${esc(test.examLabel)}</p><button class="primary-button" data-action="start-made-easy-test" data-test-id="${esc(test.id)}">Start test →</button></article>`).join('')}</div></details>`;
+    return `<details class="made-easy-group"><summary><strong>${esc(group)}</strong><span>${tests.length} tests</span></summary><div class="made-easy-grid">${tests.map(test => `<article class="surface made-easy-card"><div class="made-easy-card-top"><span class="made-easy-mark"><img src="assets/made-easy-logo.png?v=1" alt="Made Easy"></span><span class="new-tag">NEW</span></div><h3>${esc(test.title)}</h3><p>${test.questionCount} questions · ${fmtDuration(test.durationSeconds)} · ${esc(test.examLabel)}</p><button class="primary-button" data-action="start-made-easy-test" data-test-id="${esc(test.id)}">Start test →</button></article>`).join('')}</div></details>`;
   }).join('')}</div></section>`;
 }
 function renderHome() {
@@ -678,6 +699,15 @@ function renderHome() {
   const topicCount=totalTopicCount();
   const panels=homeProgressPanels(),panelSplit=panels.indexOf('<section class="home-bottom-grid">');
   app.innerHTML=`${header()}<main class="page home-page home-dashboard-page">${homeDashboard()}<div class="home-main-grid"><div class="home-primary"><section class="home-practice"><div class="home-section-heading"><div><h2>Start practicing</h2><p>Choose the way you want to work through the question bank.</p></div><button class="primary-button custom-test-cta" data-action="go" data-view="custom">＋ Build a custom test</button></div>${practicePickerCards()}</section></div>${panels.slice(0,panelSplit)}</div>${madeEasySection()}${panels.slice(panelSplit)}<section class="library-section home-library" id="home-library"><div class="library-section-head"><div><h2>Browse the question bank</h2><p>${countLabel(questionCount())} · ${topicCount} topics · GATE CE 2001–2026</p></div></div><div class="library-controls"><div class="search-wrap"><span class="search-icon">⌕</span><input class="search-input" id="librarySearch" placeholder="Search subjects and topics" autocomplete="off"></div><div class="segmented"><button class="segment-button active" data-action="go" data-view="home">By subject</button><button class="segment-button" data-action="go" data-view="year">By year</button></div></div><div class="subject-grid">${subjects.map(subject=>`<button class="surface subject-card browse-item" data-action="open-subject" data-subject="${esc(subject)}" data-search="${esc(`${subject} ${topicsFor(subject).join(' ')} ${manifestEntry(subject).years.map(y=>y.year).join(' ')}`.toLowerCase())}"><span class="subject-icon">${iconFor(subject)}</span><span class="subject-copy"><strong>${esc(subject)}</strong><small>${countLabel(counts.get(subject)||0)} · ${topicsFor(subject).length} topics</small></span><span class="subject-arrow">›</span></button>`).join('')}</div></section>${homeActivity()}${homePracticeHistory()}<footer class="home-footer"><span>Made with <span class="footer-heart" aria-label="love">♥</span> by <a href="https://github.com/0xniru" target="_blank" rel="noopener noreferrer">Niru</a></span></footer></main>`;
+  if(authUser)refreshHomeDuelHistory();
+}
+function refreshHomeDuelHistory(){
+  SupaAuth.loadDuelHistory().then(rooms=>{
+    const section=$('homeRecentPractice');
+    if(view!=='home'||!section)return;
+    profileDuelHistory=rooms;
+    section.outerHTML=homePracticeHistory(rooms);
+  }).catch(error=>console.warn('[Duel] Could not load recent duel history',error));
 }
 function stopDuelLive(){clearInterval(duelPollTimer);clearInterval(duelClockTimer);duelPollTimer=null;duelClockTimer=null;if(duelChannelCleanup){duelChannelCleanup();duelChannelCleanup=null;}duelStateSignature='';duelLastIndex=-1;}
 function duelRoomLink(code){return `${location.origin}${location.pathname}#duel?code=${encodeURIComponent(code)}`;}
@@ -1231,12 +1261,6 @@ function currentPracticeStats(duels=[]) {
   while (days.has(day.toLocaleDateString('en-CA'))) { streak++; day.setDate(day.getDate() - 1); }
   return { solved: solved.size, tests: (user.history || []).length, streak };
 }
-function profileDuelHistoryMarkup(rooms){
-  if(!rooms.length)return `<section class="surface profile-duel-history"><div class="profile-duel-history-head"><div><span class="profile-field-label">HEAD TO HEAD</span><h2>Duel history</h2></div><span class="profile-duel-count">0 duels</span></div><p class="muted">Completed matches will be saved here with scores and question review.</p></section>`;
-  const ownId=authUser?.id;
-  const rows=rooms.map(room=>{const mine=room.host_user===ownId,opponent=mine?room.guest_name:room.host_name,opponentId=mine?room.guest_user:room.host_user;const own=room.answers.filter(a=>a.user_id===ownId),other=room.answers.filter(a=>a.user_id===opponentId);const stats=list=>({score:list.reduce((s,a)=>s+num(a.score),0),correct:list.filter(a=>a.is_correct).length,incorrect:list.filter(a=>a.answer_status==='answered'&&!a.is_correct).length,unanswered:list.filter(a=>a.answer_status==='unanswered').length,time:list.reduce((s,a)=>s+num(a.time_ms),0)});const a=stats(own),b=stats(other);const win=Math.abs(a.score-b.score)<.001&&a.correct===b.correct&&a.unanswered===b.unanswered&&a.time===b.time?'Draw':a.score>b.score||a.score===b.score&&a.correct>b.correct||a.score===b.score&&a.correct===b.correct&&a.unanswered<b.unanswered||a.score===b.score&&a.correct===b.correct&&a.unanswered===b.unanswered&&a.time<b.time?'Win':'Loss';return `<article class="profile-duel-history-row"><div class="profile-duel-history-main"><span class="profile-duel-history-result ${win.toLowerCase()}">${win}</span><div><strong>vs ${esc(opponent||'Opponent')}</strong><small>${esc(room.subjects.join(' · '))} · ${dateLabel(room.completed_at)}</small></div></div><div class="profile-duel-history-score"><strong>${a.score.toFixed(2)}</strong><small>marks · ${duelOutcomeCountMarkup(a)}</small></div><button class="outline-button" data-action="duel-history-review" data-room-id="${esc(room.id)}">Review →</button></article>`;}).join('');
-  return `<section class="surface profile-duel-history"><div class="profile-duel-history-head"><div><span class="profile-field-label">HEAD TO HEAD</span><h2>Duel history</h2></div><span class="profile-duel-count">${rooms.length} completed</span></div><div class="profile-duel-history-list">${rows}</div></section>`;
-}
 function leaderboardMarkup(rows) {
   if (!rows.length) return '<p class="muted">No leaderboard entries yet.</p>';
   const person = (row, rank, podium = false) => `<article class="${podium ? `leaderboard-podium-item podium-rank-${rank}` : 'leaderboard-list-row'}${row.is_current_user ? ' is-current-user' : ''}"${row.is_current_user ? ' aria-current="true"' : ''}>${podium ? `<div class="podium-medal">${rank === 1 ? '👑' : rank === 2 ? '🥈' : '🥉'}</div>` : ''}<span class="leaderboard-list-rank">${rank}</span>${row.avatar_url ? `<img class="${podium ? 'leaderboard-podium-avatar' : ''}" src="${esc(row.avatar_url)}" alt="">` : `<span class="${podium ? 'leaderboard-podium-avatar ' : ''}leaderboard-avatar">👤</span>`}<span class="leaderboard-person"><strong>${esc(row.display_name || 'Candidate')}${row.is_current_user ? '<em>You</em>' : ''}</strong><span class="leaderboard-solved">${num(row.questions_solved).toLocaleString()} <small>questions solved</small></span><span class="leaderboard-streak">🔥 ${num(row.streak_days)} day${num(row.streak_days) === 1 ? '' : 's'}</span></span>${podium ? `<div class="podium-step"><b>#${rank}</b></div>` : ''}</article>`;
@@ -1269,12 +1293,11 @@ async function renderProfile() {
     <section class="surface profile-editor dashboard-card" aria-labelledby="profileEditorTitle">
       <div class="profile-photo-preview">${profile.avatar_url ? `<img src="${esc(profile.avatar_url)}" alt="Profile photo">` : '<span aria-hidden="true">👤</span>'}</div>
       <div class="profile-editor-copy">
-        <div class="profile-editor-heading"><div><span class="profile-field-label">ACCOUNT DETAILS</span><h2 id="profileEditorTitle">${esc(profile.display_name || authUser.email || 'Candidate')}</h2><small>${esc(authUser.email || '')}</small></div><span class="profile-account-badge">Signed in</span></div>
-        <div class="profile-form-row"><label class="small-action profile-photo-action" for="profilePhotoInput">Change photo</label><input id="profilePhotoInput" type="file" accept="image/*" hidden><label class="profile-name-field"><span class="profile-field-label">DISPLAY NAME</span><input id="profileNameInput" class="form-control" maxlength="80" value="${esc(profile.display_name || '')}" placeholder="Your name" autocomplete="name"></label><button class="primary-button profile-save-button" data-action="save-profile">Save profile</button></div>
+        <div class="profile-editor-heading"><div><span class="profile-field-label">ACCOUNT DETAILS</span><h2 id="profileEditorTitle">${esc(profile.display_name || authUser.email || 'Candidate')}</h2><small>${esc(authUser.email || '')}</small></div><div class="profile-editor-tools"><span class="profile-account-badge">Signed in</span><button class="outline-button profile-edit-toggle" data-action="profile-edit-toggle" ${profileEditMode?'hidden':''}>Edit profile</button></div></div>
+        <div class="profile-form-row" ${profileEditMode?'':'hidden'}><label class="small-action profile-photo-action" for="profilePhotoInput">Choose photo</label><input id="profilePhotoInput" type="file" accept="image/*" hidden><label class="profile-name-field"><span class="profile-field-label">DISPLAY NAME</span><input id="profileNameInput" class="form-control" maxlength="80" value="${esc(profile.display_name || '')}" placeholder="Your name" autocomplete="name"></label><button class="primary-button profile-save-button" data-action="save-profile">Save changes</button><button class="outline-button profile-cancel-button" data-action="profile-edit-cancel">Cancel</button></div>
       </div>
     </section>
     <section class="profile-stats-grid" aria-label="Practice summary"><div class="surface dashboard-card profile-stat"><span class="profile-stat-icon" aria-hidden="true">◷</span><strong>${stats.streak}</strong><span>day streak</span></div><div class="surface dashboard-card profile-stat"><span class="profile-stat-icon" aria-hidden="true">✓</span><strong>${stats.solved}</strong><span>questions solved</span></div><div class="surface dashboard-card profile-stat"><span class="profile-stat-icon" aria-hidden="true">▤</span><strong>${stats.tests}</strong><span>tests taken</span></div></section>
-    ${profileDuelHistoryMarkup(profileDuelHistory)}
     <section class="surface leaderboard-card dashboard-card"><div class="home-section-heading leaderboard-heading"><div><h2>Leaderboard</h2><p>Ranked by questions solved, then tests taken. Your row is highlighted.</p></div><span class="leaderboard-trophy">🏆</span></div><div id="leaderboardRows" class="leaderboard-rows"><p class="muted">Loading leaderboard…</p></div></section>
     <p class="muted profile-privacy-note">Leaderboard shows profile photos, names, solved-question counts, and streaks. Test history stays private.</p>
   </main>`;
@@ -1555,17 +1578,19 @@ async function handleAction(action,el) {
   }
   if(action==='save-profile'){
     const display_name=$('profileNameInput')?.value.trim()||'';if(!display_name){toast('Enter a display name.');return;}
-    try{await SupaAuth.updateProfile({display_name});render();toast('Profile saved.');}catch(error){toast(error.message||'Could not save profile.');}return;
+    el.disabled=true;el.textContent='Saving…';
+    try{if(pendingProfilePhoto)await SupaAuth.uploadAvatar(pendingProfilePhoto);await SupaAuth.updateProfile({display_name});if(pendingProfilePhotoUrl)URL.revokeObjectURL(pendingProfilePhotoUrl);pendingProfilePhoto=null;pendingProfilePhotoUrl='';profileEditMode=false;render();toast('Profile saved.');}catch(error){el.disabled=false;el.textContent='Save changes';toast(error.message||'Could not save profile.');}return;
   }
+  if(action==='profile-edit-toggle'){profileEditMode=true;renderProfile();return;}
+  if(action==='profile-edit-cancel'){if(pendingProfilePhotoUrl)URL.revokeObjectURL(pendingProfilePhotoUrl);pendingProfilePhoto=null;pendingProfilePhotoUrl='';profileEditMode=false;renderProfile();return;}
   if(action==='auth-login'){if(window.SupaAuth)SupaAuth.signInWithGoogle();return;}
-  if(action==='auth-logout'){if(window.SupaAuth){await SupaAuth.signOut();authUser=null;render();}return;}
+  if(action==='auth-logout'){if(window.SupaAuth){await SupaAuth.signOut();authUser=null;profileEditMode=false;pendingProfilePhoto=null;if(pendingProfilePhotoUrl)URL.revokeObjectURL(pendingProfilePhotoUrl);pendingProfilePhotoUrl='';render();}return;}
 }
 
 app.addEventListener('click',e=>{const el=e.target.closest('[data-action]');if(el)handleAction(el.dataset.action,el);else if(!e.target.closest('.custom-dropdown'))app.querySelectorAll('.custom-dropdown-menu').forEach(menu=>{menu.hidden=true;menu.closest('.custom-dropdown')?.querySelector('.custom-dropdown-trigger')?.setAttribute('aria-expanded','false');});if(!e.target.closest('.review-filter')){const menu=$('reviewFilterMenu'),trigger=$('reviewFilterTrigger');if(menu&&!menu.hidden){menu.hidden=true;trigger?.setAttribute('aria-expanded','false');}}});
 app.addEventListener('input',e=>{
   if(e.target.id==='duelJoinCode'){duelJoinCode=e.target.value.toUpperCase().replace(/[^A-F0-9]/g,'').slice(0,8);e.target.value=duelJoinCode;}
   if(e.target.classList.contains('duel-nat-input'))duelDraftAnswer=e.target.value;
-  if(e.target.id==='profilePhotoInput'&&e.target.files?.[0]){SupaAuth.uploadAvatar(e.target.files[0]).then(()=>{render();toast('Profile photo updated.');}).catch(error=>toast(error.message||'Could not upload photo.'));}
   if(e.target.id==='globalSearch'){
     globalSearchTerm=e.target.value;
     if(view==='home'){
@@ -1582,6 +1607,11 @@ app.addEventListener('input',e=>{
   if(e.target.classList.contains('nat-input'))updateCurrentAnswer(e.target);
 });
 app.addEventListener('change',e=>{
+  if(e.target.id==='profilePhotoInput'&&e.target.files?.[0]){
+    if(pendingProfilePhotoUrl)URL.revokeObjectURL(pendingProfilePhotoUrl);
+    pendingProfilePhoto=e.target.files[0];pendingProfilePhotoUrl=URL.createObjectURL(pendingProfilePhoto);
+    const preview=app.querySelector('.profile-photo-preview');if(preview)preview.innerHTML=`<img src="${pendingProfilePhotoUrl}" alt="Profile photo preview">`;
+  }
   if(e.target.matches('.duel-subject-input')){const inputs=[...app.querySelectorAll('.duel-subject-input')],button=app.querySelector('[data-action="duel-select-all"]');if(button)button.textContent=inputs.length&&inputs.every(input=>input.checked)?'Clear all':'Select all';}
   if(e.target.classList.contains('duel-answer-input')){const selected=[...app.querySelectorAll('.duel-answer-input:checked')].map(input=>input.value);duelDraftAnswer=questionById.get(duelRoom?.question_ids[activeDuelIndex()])?.type==='MSQ'?selected:(selected[0]||'');}
   if(e.target.classList.contains('answer-input')&&!e.target.classList.contains('nat-input'))updateCurrentAnswer(e.target);
