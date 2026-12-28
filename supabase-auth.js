@@ -53,6 +53,7 @@
     createDuel,
     joinDuel,
     setDuelReady,
+    cancelDuel,
     loadDuelRoom,
     loadDuelAnswers,
     submitDuelAnswer,
@@ -243,6 +244,14 @@
     if (!_client || !_session) throw new Error('Sign in to ready up.');
     const { data, error } = await _client.rpc('set_duel_ready', { p_room_id: roomId, p_ready: Boolean(ready) });
     if (error) throw error;
+    return data;
+  }
+
+  async function cancelDuel(roomId) {
+    if (!_client || !_session) throw new Error('Sign in to cancel this duel.');
+    const { data, error } = await _client.rpc('cancel_duel', { p_room_id: roomId });
+    if (error) throw error;
+    if (data?.error) throw new Error(data.error);
     return data;
   }
 

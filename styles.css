@@ -986,6 +986,9 @@ body.app-redesign .duel-ready-state:before{content:"";display:inline-block;width
 body.app-redesign .duel-ready-state.ready{color:#333}.duel-ready-state.ready:before{background:#292}
 body.app-redesign .duel-versus{text-align:center;color:#777;font-family:"Bebas Neue",sans-serif;font-size:16px;letter-spacing:.1em}
 body.app-redesign .duel-lobby-footer{display:flex;align-items:center;justify-content:space-between;gap:15px;padding-top:18px;border-top:1px solid #e4e4e1;color:#777;font-size:11px}
+body.app-redesign .duel-lobby-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+body.app-redesign .duel-lobby-footer .duel-cancel-button{min-height:40px;border-radius:3px;border-color:#c9a4a4;color:#8b3030}
+body.app-redesign .duel-lobby-footer .duel-cancel-button:hover{background:#fff5f5;border-color:#8b3030}
 body.app-redesign .duel-lobby-footer .primary-button{min-height:40px;border-radius:3px;background:#222;border-color:#222}
 body.app-redesign .duel-lobby-footer .primary-button:disabled{opacity:.45}
 body.app-redesign .duel-match-head{display:flex;align-items:center;justify-content:space-between;gap:20px;margin:0 0 23px;padding:4px 0 23px;border-bottom:1px solid #d4d4d1}
@@ -1029,6 +1032,7 @@ body.app-redesign.dark .duel-hero h1,body.app-redesign.dark .duel-match-head h1,
 body.app-redesign.dark .duel-subject-choice,body.app-redesign.dark .duel-player-card,body.app-redesign.dark .duel-option,body.app-redesign.dark .duel-settings-grid .form-control,body.app-redesign.dark .duel-join-form .form-control{background:#292929;border-color:#555;color:#ddd}
 body.app-redesign.dark .duel-select-all{background:#292929;border-color:#555;color:#ddd}
 body.app-redesign.dark .duel-choice-link,body.app-redesign.dark .duel-lobby-head,body.app-redesign.dark .duel-lobby-footer,body.app-redesign.dark .duel-question-kicker{border-color:#444;color:#aaa}
+body.app-redesign.dark .duel-lobby-footer .duel-cancel-button{background:#292323;border-color:#795353;color:#e0aaaa}
 body.app-redesign.dark .duel-hero p,body.app-redesign.dark .duel-match-head p,body.app-redesign.dark .duel-setup-note,body.app-redesign.dark .duel-lobby-head p,body.app-redesign.dark .duel-lobby-footer,body.app-redesign.dark .duel-signin p{color:#aaa}
 @media(max-width:760px){body.app-redesign .duel-page{padding-top:82px!important}body.app-redesign .duel-hero{min-height:0;padding:23px 20px}body.app-redesign .duel-hero-mark{width:60px;height:60px;font-size:27px}body.app-redesign .duel-hero:after{right:30px;width:170px;height:170px}body.app-redesign .duel-choice-grid{grid-template-columns:1fr;gap:10px}body.app-redesign .duel-choice-card{min-height:145px;padding:19px}body.app-redesign .duel-subject-grid{grid-template-columns:repeat(2,minmax(0,1fr))}body.app-redesign .duel-setup{padding:19px}body.app-redesign .duel-setup-heading,body.app-redesign .duel-lobby-head{align-items:flex-start;flex-direction:column}body.app-redesign .duel-code-box{justify-items:start}body.app-redesign .duel-player-grid{grid-template-columns:minmax(0,1fr);gap:9px}body.app-redesign .duel-versus{padding:1px}body.app-redesign .duel-lobby-footer{align-items:flex-start;flex-direction:column}body.app-redesign .duel-match-head{align-items:flex-start}body.app-redesign .duel-match-head h1{font-size:29px}body.app-redesign .duel-live-timer{min-width:91px;padding:10px}body.app-redesign .duel-question{padding:17px}body.app-redesign .duel-settings-grid{grid-template-columns:1fr}}
 body.app-redesign .duel-answer-tags{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:18px 0}
