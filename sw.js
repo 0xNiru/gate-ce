@@ -1,10 +1,10 @@
-const SHELL_CACHE = 'gate-ce-shell-v5';
+const SHELL_CACHE = 'gate-ce-shell-v6';
 const RUNTIME_CACHE = 'gate-ce-runtime-v1';
 const SHELL_FILES = [
   './index.html',
   './manifest.webmanifest',
-  './styles.css?v=62',
-  './app.js?v=65',
+  './styles.css?v=63',
+  './app.js?v=66',
   './scientific-calculator.js?v=2',
   './supabase-config.js?v=1',
   './supabase-auth.js?v=8',
